@@ -70,6 +70,7 @@ export default async function ShopifyOrdersPage({
     payment?: string;
     sort?: string;
     area?: string | string[];
+    days?: string;
     products?: string;
     factoryProducts?: string;
     product?: string;
@@ -103,10 +104,16 @@ export default async function ShopifyOrdersPage({
     );
   }
 
+  // How far back to load. 30 by default; the "older orders" buttons under the
+  // Shipped section switch to 90 / 180 / 365 days.
+  const HISTORY_OPTIONS = [30, 90, 180, 365];
+  const requestedDays = Number(searchParams?.days ?? 30);
+  const historyDays = HISTORY_OPTIONS.includes(requestedDays) ? requestedDays : 30;
+
   let orders: ShopifyOrderSummary[] = [];
   let error: string | null = null;
   try {
-    orders = await fetchRecentAndActiveOrders(30);
+    orders = await fetchRecentAndActiveOrders(historyDays);
   } catch (err) {
     error = err instanceof Error ? err.message : "Failed to load orders";
   }
@@ -142,7 +149,8 @@ export default async function ShopifyOrdersPage({
       lineOverrides: {},
     };
 
-  await syncOrdersStock(orders, metaFor).catch((e) =>
+  // Stock follows the normal 30-day view only; history views just display.
+  if (historyDays === 30) await syncOrdersStock(orders, metaFor).catch((e) =>
     console.error("[semi-stock] sync failed", e),
   );
   const stockRows = await getStockSummary().catch(() => []);
@@ -609,7 +617,7 @@ export default async function ShopifyOrdersPage({
     <div className="space-y-6">
       <PageHeader
         title="Shopify orders"
-        description={`Last 30 days + older open orders from ${connection.shop} · ${activeOrders.length} order${activeOrders.length === 1 ? "" : "s"}`}
+        description={`Last ${historyDays} days + older open orders from ${connection.shop} · ${activeOrders.length} order${activeOrders.length === 1 ? "" : "s"}`}
         actions={
           <div className="flex items-center gap-2">
             <Link
@@ -663,6 +671,7 @@ export default async function ShopifyOrdersPage({
               ...(activePayment ? { payment: activePayment.toLowerCase() } : {}),
               ...(productsRaw ? { products: productsRaw } : {}),
               ...(activeArea ? { area: activeArea } : {}),
+              ...(historyDays !== 30 ? { days: String(historyDays) } : {}),
               ...(sort !== "default" ? { sort } : {}),
               ...(t.key === "ALL" ? {} : { status: t.key.toLowerCase() }),
             },
@@ -705,6 +714,7 @@ export default async function ShopifyOrdersPage({
               ...(activeStatus ? { status: activeStatus.toLowerCase() } : {}),
               ...(productsRaw ? { products: productsRaw } : {}),
               ...(activeArea ? { area: activeArea } : {}),
+              ...(historyDays !== 30 ? { days: String(historyDays) } : {}),
               ...(sort !== "default" ? { sort } : {}),
               ...(p.key === "ALL" ? {} : { payment: p.key.toLowerCase() }),
             },
@@ -808,6 +818,33 @@ export default async function ShopifyOrdersPage({
               </OrdersSection>
             )}
 
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>Older orders:</span>
+              {HISTORY_OPTIONS.map((d) => {
+                const params = new URLSearchParams();
+                for (const [k, v] of Object.entries(searchParams ?? {})) {
+                  if (k === "days" || v == null) continue;
+                  for (const one of ([] as string[]).concat(v)) params.append(k, one);
+                }
+                if (d !== 30) params.set("days", String(d));
+                const qs = params.toString();
+                const active = d === historyDays;
+                return (
+                  <Link
+                    key={d}
+                    href={`/shopify-orders${qs ? `?${qs}` : ""}`}
+                    className={`rounded-full border px-2.5 py-1 font-medium ${
+                      active
+                        ? "border-emerald-400 bg-emerald-100 text-emerald-900"
+                        : "border-border bg-background hover:bg-secondary"
+                    }`}
+                  >
+                    {d === 30 ? "Last 30 days" : d === 365 ? "Last year" : `Last ${d} days`}
+                  </Link>
+                );
+              })}
+            </div>
+
             <form
               className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
               method="get"
@@ -833,6 +870,9 @@ export default async function ShopifyOrdersPage({
               )}
               {productsRaw && (
                 <input type="hidden" name="products" value={productsRaw} />
+              )}
+              {historyDays !== 30 && (
+                <input type="hidden" name="days" value={historyDays} />
               )}
               <details className="relative">
                 <summary className="flex h-9 cursor-pointer list-none items-center gap-1 rounded-md border border-input bg-background px-3 text-sm shadow-sm">

@@ -164,25 +164,35 @@ export async function fetchRecentOrders(
   const conn = await getShopifyToken();
   if (!conn) throw new Error("Shopify not connected");
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  const url = new URL(
+  const first = new URL(
     `https://${conn.shop}/admin/api/${API_VERSION}/orders.json`,
   );
-  url.searchParams.set("status", "any");
-  url.searchParams.set("created_at_min", since);
-  url.searchParams.set("limit", "100");
-  const res = await fetch(url, {
-    headers: {
-      "X-Shopify-Access-Token": conn.token,
-      "Content-Type": "application/json",
-    },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Shopify orders fetch failed (${res.status}): ${text}`);
+  first.searchParams.set("status", "any");
+  first.searchParams.set("created_at_min", since);
+  first.searchParams.set("limit", "250");
+
+  // Follow Shopify's cursor pages (Link: <...>; rel="next") so long history
+  // windows aren't cut at one page. Capped to keep the page fast.
+  const all: ShopifyOrderSummary[] = [];
+  let next: string | null = first.toString();
+  for (let page = 0; next && page < 8; page++) {
+    const res: Response = await fetch(next, {
+      headers: {
+        "X-Shopify-Access-Token": conn.token,
+        "Content-Type": "application/json",
+      },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`Shopify orders fetch failed (${res.status}): ${text}`);
+    }
+    const data = (await res.json()) as { orders?: ShopifyOrderSummary[] };
+    all.push(...(data.orders ?? []));
+    const link: string = res.headers.get("link") ?? "";
+    next = /<([^>]+)>;\s*rel="next"/.exec(link)?.[1] ?? null;
   }
-  const data = (await res.json()) as { orders?: ShopifyOrderSummary[] };
-  return data.orders ?? [];
+  return all;
 }
 
 /** Open, not-yet-fulfilled Shopify orders of any age. */
