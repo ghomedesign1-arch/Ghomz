@@ -11,6 +11,7 @@ import {
   fetchRecentAndActiveOrders,
   getOrdersMeta,
   getShopifyToken,
+  orderPayment,
   resolvePaymentKind,
   shopAdminOrderUrl,
   todayIsoDate,
@@ -203,23 +204,10 @@ export default async function ShopifyOrdersPage({
     }
     if (m.status === "CANCELLED") continue;
     revenueCurrency = revenueCurrency ?? o.currency;
-    const rawTotal = Number(o.current_total_price ?? o.total_price ?? 0);
-    const erpDiscount = Math.max(0, Number(m.discount ?? 0));
-    const total = Math.max(0, rawTotal - erpDiscount);
-    revenueExpected += total;
-    if (m.paymentMode === "FULL") {
-      revenueCollected += total;
-    } else if (m.paymentMode === "UNPAID") {
-      // Nothing collected — ERP override says customer hasn't paid.
-    } else if (m.paymentMode === "DEPOSIT") {
-      revenueCollected += Math.min(total, Math.max(0, Number(m.depositAmount ?? 0)));
-    } else {
-      const paidFromShopify = Math.max(
-        0,
-        rawTotal - Number(o.total_outstanding ?? 0),
-      );
-      revenueCollected += Math.min(total, paidFromShopify);
-    }
+    // Same numbers as the ticket: ERP line edits, discount and payments.
+    const pay = orderPayment(o, m);
+    revenueExpected += pay.total;
+    revenueCollected += pay.paid;
     const kind = resolvePaymentKind(o, m);
     if (kind === "paid") paymentCounts.PAID++;
     else if (kind === "deposit") paymentCounts.DEPOSIT++;

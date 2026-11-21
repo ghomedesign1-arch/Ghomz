@@ -421,6 +421,67 @@ export function effectiveSubtotal(items: EffectiveLineItem[]): number {
   return items.reduce((a, i) => a + (i.quantity > 0 ? i.lineTotal : 0), 0);
 }
 
+function amountOf(
+  current: string | number | null | undefined,
+  original: string | number | null | undefined,
+): number {
+  const c = current == null || current === "" ? NaN : Number(current);
+  if (Number.isFinite(c)) return c;
+  const o = Number(original ?? 0);
+  return Number.isFinite(o) ? o : 0;
+}
+
+export interface OrderPayment {
+  kind: "paid" | "deposit" | "unpaid" | "refunded";
+  /** What the customer owes in total: ERP line edits and discount applied. */
+  total: number;
+  paid: number;
+  remaining: number;
+}
+
+/**
+ * Single source for an order's money: used by the ticket and the revenue
+ * summary so both always agree.
+ */
+export function orderPayment(
+  order: ShopifyOrderSummary,
+  meta: ShopifyOrderMeta,
+): OrderPayment {
+  const effLines = effectiveLineItems(order, meta);
+  const hasOverrides = effLines.some((li) => li.isCustom);
+  const shopifyTotal = amountOf(order.current_total_price, order.total_price);
+  const shopifySubtotal = amountOf(order.current_subtotal_price, order.subtotal_price);
+  // Edited lines replace Shopify's subtotal; shipping/tax from Shopify stay.
+  const raw = hasOverrides
+    ? effectiveSubtotal(effLines) + (shopifyTotal - shopifySubtotal)
+    : shopifyTotal;
+  const total = Math.max(0, raw - Math.max(0, Number(meta.discount ?? 0)));
+
+  if (meta.paymentMode === "FULL") return { kind: "paid", total, paid: total, remaining: 0 };
+  if (meta.paymentMode === "UNPAID") return { kind: "unpaid", total, paid: 0, remaining: total };
+  if (meta.paymentMode === "DEPOSIT") {
+    const deposit = Math.min(total, Math.max(0, Number(meta.depositAmount ?? 0)));
+    const remaining = Math.max(0, total - deposit);
+    if (remaining <= 0.009) return { kind: "paid", total, paid: total, remaining: 0 };
+    if (deposit > 0.009) return { kind: "deposit", total, paid: deposit, remaining };
+    return { kind: "unpaid", total, paid: 0, remaining: total };
+  }
+  // AUTO: money Shopify actually recorded = its own total − its outstanding.
+  const paidFromShopify = Math.max(
+    0,
+    shopifyTotal - Number(order.total_outstanding ?? 0),
+  );
+  const status = (order.financial_status ?? "").toLowerCase();
+  if (status === "refunded" || status === "voided") {
+    return { kind: "refunded", total, paid: paidFromShopify, remaining: 0 };
+  }
+  const paid = Math.min(total, paidFromShopify);
+  const remaining = Math.max(0, total - paid);
+  if (remaining <= 0.009) return { kind: "paid", total, paid: total, remaining: 0 };
+  if (paid > 0.009) return { kind: "deposit", total, paid, remaining };
+  return { kind: "unpaid", total, paid: 0, remaining: total };
+}
+
 /** YYYY-MM-DD for a date offset from today in the server's timezone. */
 export function offsetIsoDate(dayOffset: number): string {
   const d = new Date();

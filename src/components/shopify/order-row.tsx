@@ -43,6 +43,7 @@ import {
   effectiveDeliveryDate,
   effectiveLineItems,
   effectiveSubtotal,
+  orderPayment,
   type CallOutcome,
   type EffectiveLineItem,
   type ShopifyOrderMeta,
@@ -1520,52 +1521,8 @@ function PaymentBadge({
   );
 }
 
-function resolvePayment(
-  order: ShopifyOrderSummary,
-  meta: ShopifyOrderMeta,
-): { kind: "paid" | "deposit" | "unpaid" | "refunded"; paid: number; remaining: number } {
-  const effLines = effectiveLineItems(order, meta);
-  const hasOverrides = effLines.some((li) => li.isCustom);
-  const shopifyRaw = currentAmount(order.current_total_price, order.total_price);
-  const shopifySubtotal = currentAmount(
-    order.current_subtotal_price,
-    order.subtotal_price,
-  );
-  const raw = hasOverrides
-    ? effectiveSubtotal(effLines.filter((l) => l.quantity > 0)) +
-      (shopifyRaw - shopifySubtotal)
-    : shopifyRaw;
-  const discount = Math.max(0, Number(meta.discount ?? 0));
-  const total = Math.max(0, raw - discount);
-  const status = (order.financial_status ?? "").toLowerCase();
-  if (meta.paymentMode === "FULL") {
-    return { kind: "paid", paid: total, remaining: 0 };
-  }
-  if (meta.paymentMode === "UNPAID") {
-    return { kind: "unpaid", paid: 0, remaining: total };
-  }
-  if (meta.paymentMode === "DEPOSIT") {
-    const deposit = Math.max(0, Number(meta.depositAmount ?? 0));
-    const remaining = Math.max(0, total - deposit);
-    if (remaining <= 0.009) return { kind: "paid", paid: total, remaining: 0 };
-    if (deposit > 0.009) return { kind: "deposit", paid: deposit, remaining };
-    return { kind: "unpaid", paid: 0, remaining: total };
-  }
-  // AUTO — follow Shopify's financial state (payments Shopify recorded, then
-  // the ERP discount reduces what is still owed).
-  if (status === "refunded" || status === "voided") {
-    const paid = Math.max(0, raw - Number(order.total_outstanding ?? 0));
-    return { kind: "refunded", paid, remaining: 0 };
-  }
-  const paidFromShopify = Math.max(
-    0,
-    raw - Number(order.total_outstanding ?? 0),
-  );
-  const stillOwed = Math.max(0, total - paidFromShopify);
-  if (stillOwed <= 0.009) return { kind: "paid", paid: total, remaining: 0 };
-  if (paidFromShopify > 0.009)
-    return { kind: "deposit", paid: paidFromShopify, remaining: stillOwed };
-  return { kind: "unpaid", paid: 0, remaining: total };
+function resolvePayment(order: ShopifyOrderSummary, meta: ShopifyOrderMeta) {
+  return orderPayment(order, meta);
 }
 
 function PaymentBreakdown({
