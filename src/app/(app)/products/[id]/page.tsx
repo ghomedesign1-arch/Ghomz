@@ -41,6 +41,7 @@ import {
 import { CostBar } from "@/components/dashboard/cost-bar";
 import { CatalogueBreakdown } from "@/components/products/catalogue-breakdown";
 import { RecalcCostButton } from "@/components/products/recalc-cost-button";
+import { RemoveVariantsButton } from "@/components/products/remove-variants-button";
 import { resolveProductCost } from "@/lib/product-cost";
 import { fastUnitCost } from "@/lib/product-cost-cache";
 import {
@@ -264,6 +265,12 @@ export default async function ProductDetailPage({ params }: PageProps) {
             </Button>
           )}
           {writeAccess && <RecalcCostButton productId={product.id} />}
+          {adminAccess && !product.parentId && product.variants.length > 0 && (
+            <RemoveVariantsButton
+              productId={product.id}
+              variantCount={product.variants.length}
+            />
+          )}
           <Button asChild variant="outline">
             <a
               href={`/api/products/${product.id}/invoice`}
