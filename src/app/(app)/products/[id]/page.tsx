@@ -164,6 +164,20 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
       {priceSyncAccess && <ShopifyPriceSync productId={product.id} />}
 
+      {/* ── Shopify SKUs linked to this product (kept when variants are removed) ── */}
+      {product.aliasSkus.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="font-medium text-muted-foreground">
+            Shopify SKUs linked ({product.aliasSkus.length + 1}):
+          </span>
+          {[product.sku, ...product.aliasSkus].map((s) => (
+            <span key={s} className="rounded-full border bg-background px-2 py-0.5 font-mono text-[11px]">
+              {s}
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* ── Variant switcher ── */}
       {(product.variants.length > 0 || product.parentId) && (() => {
         // Collect all siblings: if this is a variant, fetch parent's other variants
