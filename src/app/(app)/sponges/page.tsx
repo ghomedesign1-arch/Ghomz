@@ -1,4 +1,6 @@
+import * as React from "react";
 import Link from "next/link";
+import { SpongeGroupPicker } from "@/components/sponges/sponge-group-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AddSpongeButton } from "@/components/row-actions/add-buttons";
@@ -143,6 +145,17 @@ export default async function SpongesPage() {
     cutVolumePerUnit: 0,
   }));
 
+  // Display groups: named groups A→Z, then blocks with no group.
+  const groupOf = (s: object) =>
+    "groupName" in s ? ((s as { groupName: string | null }).groupName ?? null) : null;
+  const groupNames = Array.from(
+    new Set(sponges.map(groupOf).filter((g): g is string => Boolean(g))),
+  ).sort((a, b) => a.localeCompare(b));
+  const sections = [
+    ...groupNames.map((name) => ({ name, items: sponges.filter((s) => groupOf(s) === name) })),
+    { name: null as string | null, items: sponges.filter((s) => !groupOf(s)) },
+  ].filter((sec) => sec.items.length > 0);
+
   const totalValue = sponges.reduce(
     (acc, s) =>
       acc +
@@ -220,7 +233,20 @@ export default async function SpongesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sponges.map((s) => {
+              {sections.map((sec) => (
+                <React.Fragment key={sec.name ?? "__none"}>
+                  {sections.length > 1 && (
+                    <TableRow className="bg-muted/50 hover:bg-muted/50">
+                      <TableCell colSpan={writeAccess ? 9 : 8} className="py-2">
+                        <span className="font-semibold">{sec.name ?? "No group"}</span>
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {sec.items.length} blocks ·{" "}
+                          {sec.items.reduce((a, x) => a + x.stockBlocks, 0)} in stock
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {sec.items.map((s) => {
                 const cost = spongeBlockCost({
                   widthCm: s.widthCm,
                   depthCm: s.depthCm,
@@ -252,6 +278,11 @@ export default async function SpongesPage() {
                           </span>
                         </span>
                       </Link>
+                      {writeAccess && (
+                        <div className="mt-1 pl-11">
+                          <SpongeGroupPicker spongeId={s.id} group={groupOf(s)} groups={groupNames} />
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Badge variant={HARDNESS_VARIANT[s.hardness] ?? "secondary"}>
@@ -342,6 +373,8 @@ export default async function SpongesPage() {
                   </TableRow>
                 );
               })}
+                </React.Fragment>
+              ))}
             </TableBody>
           </Table>
         </CardContent>
