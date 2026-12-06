@@ -326,6 +326,14 @@ model Product {
   parentId        String?         // null = standalone or family parent; set = variant
   variantName     String?         // e.g. "Classic", "Premium" — null for standalone/parent
 
+  // Size-based families (beds): the base product links to one Shopify product;
+  // each size has a FRAME variant (bed without mattress), a MATTRESS variant
+  // (mattress BOM only) and a WITH_MATTRESS variant (frame + mattress). Every
+  // Shopify colour variant maps onto one of these by size + with/without.
+  shopifyProductId String?
+  sizeCm          Int?
+  sizeRole        String?         // FRAME | MATTRESS | WITH_MATTRESS
+
   parent          Product?        @relation("ProductVariants", fields: [parentId], references: [id])
   variants        Product[]       @relation("ProductVariants")
 

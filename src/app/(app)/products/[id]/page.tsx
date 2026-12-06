@@ -42,6 +42,8 @@ import { CostBar } from "@/components/dashboard/cost-bar";
 import { CatalogueBreakdown } from "@/components/products/catalogue-breakdown";
 import { RecalcCostButton } from "@/components/products/recalc-cost-button";
 import { RemoveVariantsButton } from "@/components/products/remove-variants-button";
+import { SizesPanel } from "@/components/products/sizes-panel";
+import { getSizes } from "@/lib/product-sizes";
 import { resolveProductCost } from "@/lib/product-cost";
 import { fastUnitCost } from "@/lib/product-cost-cache";
 import {
@@ -111,6 +113,10 @@ export default async function ProductDetailPage({ params }: PageProps) {
     canWrite(),
     isAdmin(),
   ]);
+
+  // Old colour variants vs. the new size variants (frame / mattress / with).
+  const oldVariantCount = product.variants.filter((v) => !v.sizeRole).length;
+  const sizes = !product.parentId ? await getSizes(product.id).catch(() => []) : [];
 
   const priceSyncAccess = product.id === MUFFIN_ERP_ID && await currentRole() === "ADMIN";
 
@@ -279,10 +285,10 @@ export default async function ProductDetailPage({ params }: PageProps) {
             </Button>
           )}
           {writeAccess && <RecalcCostButton productId={product.id} />}
-          {adminAccess && !product.parentId && product.variants.length > 0 && (
+          {adminAccess && !product.parentId && oldVariantCount > 0 && (
             <RemoveVariantsButton
               productId={product.id}
-              variantCount={product.variants.length}
+              variantCount={oldVariantCount}
             />
           )}
           <Button asChild variant="outline">
@@ -320,6 +326,15 @@ export default async function ProductDetailPage({ params }: PageProps) {
           )}
         </div>
       </div>
+
+      {writeAccess && !product.parentId && (
+        <SizesPanel
+          productId={product.id}
+          sizes={sizes}
+          oldVariants={oldVariantCount}
+          shopifyLinked={Boolean(product.shopifyProductId)}
+        />
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

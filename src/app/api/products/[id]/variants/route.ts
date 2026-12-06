@@ -11,7 +11,8 @@ async function loadVariants(baseId: string) {
   if (!base) throw new HttpError(404, "Product not found");
   if (base.parentId) throw new HttpError(422, "Open the base product to remove its variants");
   const variants = await prisma.product.findMany({
-    where: { parentId: baseId },
+    // Old-style colour variants only; size variants (sizeRole set) stay.
+    where: { parentId: baseId, sizeRole: null },
     select: {
       id: true,
       sku: true,

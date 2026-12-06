@@ -227,9 +227,12 @@ async function doResolve(
   // Keeps the whole family at the parent's cost unless the variant explicitly
   // defines its own materials — zero manual work for 33 identical colour
   // variants of the same bed.
+  // Size variants (frame / mattress / with-mattress) never inherit: an empty
+  // mattress BOM must cost 0, not the whole bed.
   if (
     breakdown.totalCost === 0 &&
     product.parentId &&
+    !product.sizeRole &&
     !visited.has(product.parentId)
   ) {
     try {
@@ -292,7 +295,7 @@ function loadProduct(productId: string) {
       compositions: { include: { child: true } },
       // Variant system
       parent: { select: { id: true, name: true, variantName: true } },
-      variants: { select: { id: true, name: true, variantName: true, sku: true }, orderBy: { variantName: "asc" } },
+      variants: { select: { id: true, name: true, variantName: true, sku: true, sizeRole: true }, orderBy: { variantName: "asc" } },
     },
   });
 }
