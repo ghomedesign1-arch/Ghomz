@@ -1,46 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { HttpError, requireRole, withApi } from "@/lib/rbac";
-import { getShopifyProduct, searchShopifyProducts } from "@/lib/shopify-products";
-import { getSizes, parseShopifyVariant } from "@/lib/product-sizes";
-
-interface MatchRow {
-  shopifyVariantId: string;
-  title: string;
-  sku: string | null;
-  price: string;
-  targetId: string | null;
-  targetLabel: string | null;
-  reason: string | null;
-}
-
-async function buildMatches(baseId: string, shopifyProductId: string) {
-  const [product, sizes] = await Promise.all([
-    getShopifyProduct(shopifyProductId),
-    getSizes(baseId),
-  ]);
-  if (!product) throw new HttpError(404, "Shopify product not found");
-  const rows: MatchRow[] = product.variants.map((v) => {
-    const { sizeCm, withMattress } = parseShopifyVariant(v);
-    const base = { shopifyVariantId: v.id, title: v.title, sku: v.sku, price: v.price };
-    if (!v.sku) return { ...base, targetId: null, targetLabel: null, reason: "No SKU in Shopify" };
-    if (sizeCm == null)
-      return { ...base, targetId: null, targetLabel: null, reason: "Size not found in the name" };
-    const size = sizes.find((s) => s.sizeCm === sizeCm);
-    if (!size) return { ...base, targetId: null, targetLabel: null, reason: `Size ${sizeCm} not added yet` };
-    if (withMattress == null)
-      return { ...base, targetId: null, targetLabel: null, reason: "With / without mattress not found" };
-    const target = withMattress ? size.withMattress : size.frame;
-    if (!target) return { ...base, targetId: null, targetLabel: null, reason: "Size is incomplete" };
-    return {
-      ...base,
-      targetId: target.id,
-      targetLabel: `${sizeCm} · ${withMattress ? "with mattress" : "without mattress"}`,
-      reason: null,
-    };
-  });
-  return { title: product.title, rows };
-}
+import { searchShopifyProducts } from "@/lib/shopify-products";
+import { buildMatches, type MatchRow } from "@/lib/shopify-size-match";
 
 /**
  * GET ?q=…          — search Shopify products to link.

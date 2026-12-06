@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Link2, Loader2, Pencil, Plus, Search } from "lucide-react";
+import { Check, Link2, Loader2, Pencil, Plus, Search, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -196,6 +196,7 @@ export function SizesPanel({
 
         <ShopifyLink productId={productId} linked={shopifyLinked} hasSizes={sizes.length > 0} />
 
+        {shopifyLinked && <PriceSync productId={productId} />}
         {shopifyLinked && <ColoursPanel productId={productId} />}
       </CardContent>
     </Card>
@@ -492,6 +493,112 @@ function ColoursPanel({ productId }: { productId: string }) {
               </div>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface PriceChangeRow {
+  shopifyVariantId: string;
+  title: string;
+  from: number;
+  to: number;
+  compareAtPrice: number | null;
+}
+
+/** Preview, then push the size prices to every matching Shopify variant. */
+function PriceSync({ productId }: { productId: string }) {
+  const url = `/api/products/${productId}/shopify-prices`;
+  const [preview, setPreview] = React.useState<{
+    changes: PriceChangeRow[];
+    same: number;
+    skipped: number;
+  } | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  async function check() {
+    setBusy(true);
+    try {
+      setPreview(await call(url, "GET"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function send() {
+    if (!preview) return;
+    if (!window.confirm(`Change ${preview.changes.length} prices on the live Shopify store?`)) return;
+    setBusy(true);
+    try {
+      const res = await call(url, "POST", {
+        expected: preview.changes.map((c) => ({ id: c.shopifyVariantId, from: c.from, to: c.to })),
+      });
+      toast.success(`${res.updated} prices updated on Shopify`);
+      setPreview(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-medium">Prices on Shopify</div>
+        <Button size="sm" variant="outline" disabled={busy} onClick={check}>
+          {busy && !preview ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+          Check prices
+        </Button>
+      </div>
+      {preview && preview.changes.length === 0 && (
+        <p className="text-sm text-emerald-700">
+          All {preview.same} Shopify prices already match the ERP. Nothing to send.
+        </p>
+      )}
+      {preview && preview.changes.length > 0 && (
+        <div className="space-y-2 text-sm">
+          <p>
+            <b>{preview.changes.length}</b> prices will change
+            {preview.same > 0 && <> · {preview.same} already match</>}
+            {preview.skipped > 0 && <> · {preview.skipped} skipped (not matched)</>}.
+          </p>
+          <div className="max-h-72 overflow-y-auto rounded border">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th className="px-2 py-1">Shopify variant</th>
+                  <th className="px-2 py-1 text-right">Now</th>
+                  <th className="px-2 py-1 text-right">New</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.changes.map((c) => (
+                  <tr key={c.shopifyVariantId} className="border-b last:border-0">
+                    <td className="px-2 py-1">
+                      {c.title}
+                      {c.compareAtPrice != null && c.compareAtPrice <= c.to && (
+                        <span className="ml-1 text-amber-700">
+                          (compare-at price {fmt(c.compareAtPrice)} is not above the new price — fix it in Shopify)
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-2 py-1 text-right text-muted-foreground line-through">{fmt(c.from)}</td>
+                    <td className={`px-2 py-1 text-right font-semibold ${c.to > c.from ? "text-emerald-700" : "text-rose-700"}`}>
+                      {fmt(c.to)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Button size="sm" disabled={busy} onClick={send}>
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            Send {preview.changes.length} prices to Shopify
+          </Button>
         </div>
       )}
     </div>

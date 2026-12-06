@@ -36,6 +36,7 @@ export interface ShopifyVariantRow {
   title: string;
   sku: string | null;
   price: string;
+  compareAtPrice: string | null;
   options: string[];
 }
 
@@ -49,7 +50,7 @@ const VARIANTS = `query Variants($id: ID!) {
   product(id: $id) {
     id title
     variants(first: 250) {
-      nodes { id title sku price selectedOptions { value } }
+      nodes { id title sku price compareAtPrice selectedOptions { value } }
     }
   }
 }`;
@@ -82,12 +83,14 @@ export async function getShopifyProduct(
         title: string;
         sku: string | null;
         price: string;
+        compareAtPrice?: string | null;
         selectedOptions?: { value: string }[];
       }) => ({
         id: v.id,
         title: v.title,
         sku: v.sku?.trim() || null,
         price: v.price,
+        compareAtPrice: v.compareAtPrice ?? null,
         options: (v.selectedOptions ?? []).map((o) => o.value),
       }),
     ),
@@ -250,4 +253,25 @@ export async function setColourAvailability(
     }
   }
   return getColourStatus(productId);
+}
+
+const PRICE_UPDATE = `mutation Prices($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+  productVariantsBulkUpdate(productId: $productId, variants: $variants) {
+    productVariants { id price }
+    userErrors { field message }
+  }
+}`;
+
+/** Sets variant prices on one Shopify product; returns the prices Shopify saved. */
+export async function updateVariantPrices(
+  productId: string,
+  prices: { id: string; price: string }[],
+): Promise<Map<string, string>> {
+  const client = await shopifyClient();
+  const data = await client(PRICE_UPDATE, { productId, variants: prices });
+  const errs = data.productVariantsBulkUpdate?.userErrors ?? [];
+  if (errs.length) throw new HttpError(422, `Shopify: ${errs[0].message}`);
+  return new Map(
+    (data.productVariantsBulkUpdate?.productVariants ?? []).map((v: { id: string; price: string }) => [v.id, v.price]),
+  );
 }
