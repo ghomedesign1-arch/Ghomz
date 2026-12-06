@@ -195,6 +195,8 @@ export function SizesPanel({
         </form>
 
         <ShopifyLink productId={productId} linked={shopifyLinked} hasSizes={sizes.length > 0} />
+
+        {shopifyLinked && <ColoursPanel productId={productId} />}
       </CardContent>
     </Card>
   );
@@ -373,6 +375,123 @@ function ShopifyLink({
           >
             <Check className="h-3.5 w-3.5" /> Save links ({matched.length})
           </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface ColourRow {
+  name: string;
+  variants: number;
+  sellable: number;
+}
+
+/**
+ * Sold out / available per colour on Shopify. Variants are never deleted,
+ * so photos and prices stay; a sold-out colour just can't be ordered.
+ */
+function ColoursPanel({ productId }: { productId: string }) {
+  const url = `/api/products/${productId}/shopify-colours`;
+  const [colours, setColours] = React.useState<ColourRow[] | null>(null);
+  const [missing, setMissing] = React.useState<string[]>([]);
+  const [error, setError] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);
+
+  const load = React.useCallback(async () => {
+    setError(null);
+    try {
+      const data = await call(url, "GET");
+      setMissing(data.missing ?? []);
+      setColours(data.colours ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
+    }
+  }, [url]);
+
+  React.useEffect(() => {
+    load();
+  }, [load]);
+
+  async function toggle(c: ColourRow, makeAvailable: boolean) {
+    const msg = makeAvailable
+      ? `Make "${c.name}" available again on Shopify (${c.variants} variants)?`
+      : `Mark "${c.name}" as sold out on Shopify (${c.variants} variants)? Photos and prices stay.`;
+    if (!window.confirm(msg)) return;
+    setBusy(c.name);
+    try {
+      const data = await call(url, "POST", { colour: c.name, available: makeAvailable });
+      setColours(data.colours);
+      toast.success(makeAvailable ? `${c.name} is available on Shopify` : `${c.name} is sold out on Shopify`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="text-sm font-medium">Colours on Shopify</div>
+      {error && <p className="text-sm text-rose-700">{error}</p>}
+      {!error && colours === null && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading colours…
+        </p>
+      )}
+      {missing.length > 0 && (
+        <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p>
+            The Shopify connection needs permission to change stock ({missing.join(", ")}).
+            Reconnect once and approve the new permissions in Shopify.
+          </p>
+          <a
+            href="/api/shopify/install"
+            className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground"
+          >
+            Reconnect Shopify
+          </a>
+        </div>
+      )}
+      {colours && colours.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {colours.map((c) => {
+            const soldOut = c.sellable === 0;
+            const partial = c.sellable > 0 && c.sellable < c.variants;
+            return (
+              <div
+                key={c.name}
+                className={`flex items-center gap-2 rounded-full border py-1 pl-3 pr-1 text-sm ${
+                  soldOut
+                    ? "border-rose-200 bg-rose-50 text-rose-800"
+                    : partial
+                      ? "border-amber-200 bg-amber-50 text-amber-900"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                }`}
+              >
+                <span className={`h-2 w-2 rounded-full ${soldOut ? "bg-rose-500" : partial ? "bg-amber-500" : "bg-emerald-500"}`} />
+                <span className="font-medium">{c.name}</span>
+                <span className="text-xs opacity-70">
+                  {soldOut ? "sold out" : partial ? `${c.sellable}/${c.variants} available` : "available"}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 rounded-full bg-white px-2.5 text-xs"
+                  disabled={busy !== null}
+                  onClick={() => toggle(c, soldOut || partial)}
+                >
+                  {busy === c.name ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : soldOut || partial ? (
+                    "Make available"
+                  ) : (
+                    "Mark sold out"
+                  )}
+                </Button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
