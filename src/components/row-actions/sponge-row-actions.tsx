@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   SpongeFormDialog,
   type SpongeFormValues,
@@ -44,6 +46,18 @@ export function SpongeRowActions({
 }: SpongeRowActionsProps) {
   const [editOpen, setEditOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const router = useRouter();
+
+  async function duplicate() {
+    const res = await fetch(`/api/sponges/${sponge.id}/duplicate`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(data.error ?? "Duplicate failed");
+      return;
+    }
+    toast.success(`Created "${data.name}" — open its menu → Edit to change it`);
+    router.refresh();
+  }
 
   const initial: SpongeFormValues = {
     id: sponge.id,
@@ -69,6 +83,7 @@ export function SpongeRowActions({
       <RowActionsMenu
         onEdit={() => setEditOpen(true)}
         onDelete={() => setDeleteOpen(true)}
+        onDuplicate={duplicate}
         canDelete={canDelete}
       />
       <SpongeFormDialog

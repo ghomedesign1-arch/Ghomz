@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,6 +15,8 @@ interface RowActionsMenuProps {
   onEdit: () => void;
   onDelete: () => void;
   canDelete?: boolean;
+  /** Optional "Duplicate" item, shown only when given. */
+  onDuplicate?: () => void;
 }
 
 /**
@@ -26,6 +28,7 @@ export function RowActionsMenu({
   onEdit,
   onDelete,
   canDelete = true,
+  onDuplicate,
 }: RowActionsMenuProps) {
   return (
     <DropdownMenu>
@@ -43,6 +46,11 @@ export function RowActionsMenu({
         <DropdownMenuItem onSelect={onEdit}>
           <Pencil className="mr-2 h-4 w-4" /> Edit
         </DropdownMenuItem>
+        {onDuplicate && (
+          <DropdownMenuItem onSelect={onDuplicate}>
+            <Copy className="mr-2 h-4 w-4" /> Duplicate
+          </DropdownMenuItem>
+        )}
         {canDelete && (
           <>
             <DropdownMenuSeparator />
