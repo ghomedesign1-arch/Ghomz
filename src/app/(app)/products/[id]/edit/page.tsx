@@ -51,16 +51,23 @@ export default async function ProductEditPage({ params }: PageProps) {
   // cost preview can show composition cost without recomputing recursively
   // on every keystroke.
   const otherProducts = allProducts.filter((p) => p.id !== params.id);
-  // Saved (cached) costs come with the query above; only products never
-  // costed before are resolved live, and those are saved for next time.
+  // Saved (cached) costs come with the query above. Only the products this
+  // BOM already uses are resolved live (in parallel); any other product with
+  // no saved cost shows 0 in the picker preview — the real cost is always
+  // recomputed on save. Resolving every product here made the page slow.
+  const used = new Set(product.compositions.map((c) => c.childProductId));
   const productCosts: Record<string, number> = {};
-  for (const op of otherProducts) {
-    try {
-      productCosts[op.id] = (await fastUnitCost(op)).unitCost;
-    } catch {
-      productCosts[op.id] = 0;
-    }
-  }
+  await Promise.all(
+    otherProducts.map(async (op) => {
+      try {
+        productCosts[op.id] = (
+          await fastUnitCost(op, { allowLiveFallback: used.has(op.id) })
+        ).unitCost;
+      } catch {
+        productCosts[op.id] = 0;
+      }
+    }),
+  );
 
   return (
     <ProductEditor
