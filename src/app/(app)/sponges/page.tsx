@@ -1,6 +1,6 @@
 import * as React from "react";
 import Link from "next/link";
-import { SpongeGroupPicker } from "@/components/sponges/sponge-group-picker";
+import { RenameSpongeGroupButton, SpongeGroupPicker } from "@/components/sponges/sponge-group-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AddSpongeButton } from "@/components/row-actions/add-buttons";
@@ -243,6 +243,7 @@ export default async function SpongesPage() {
                           {sec.items.length} blocks ·{" "}
                           {sec.items.reduce((a, x) => a + x.stockBlocks, 0)} in stock
                         </span>
+                        {writeAccess && sec.name && <RenameSpongeGroupButton group={sec.name} />}
                       </TableCell>
                     </TableRow>
                   )}
