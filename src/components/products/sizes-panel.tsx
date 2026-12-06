@@ -158,6 +158,7 @@ export function SizesPanel({
                           onSave={(v) => savePrice(s.frame!.id, v)}
                         />
                       )}
+                      {s.frame && <Profit cost={s.frame.cost} price={s.frame.price} />}
                     </td>
                     <td className="py-2 pr-3">
                       {s.withMattress && (
@@ -167,6 +168,7 @@ export function SizesPanel({
                           onSave={(v) => savePrice(s.withMattress!.id, v)}
                         />
                       )}
+                      {s.withMattress && <Profit cost={s.withMattress.cost} price={s.withMattress.price} />}
                     </td>
                     <td className="py-2 text-right text-xs text-muted-foreground">
                       {(s.frame?.linked ?? 0) + (s.withMattress?.linked ?? 0)}
@@ -195,6 +197,19 @@ export function SizesPanel({
         <ShopifyLink productId={productId} linked={shopifyLinked} hasSizes={sizes.length > 0} />
       </CardContent>
     </Card>
+  );
+}
+
+/** Profit per unit and margin for one price, shown under the price box. */
+function Profit({ cost, price }: { cost: number; price: number }) {
+  if (price <= 0) return null;
+  const profit = price - cost;
+  const pct = (profit / price) * 100;
+  const tone = profit < 0 ? "text-rose-700" : pct < 20 ? "text-amber-700" : "text-emerald-700";
+  return (
+    <div className={`mt-1 text-[11px] font-medium ${tone}`}>
+      Profit {fmt(profit)} · {pct.toFixed(0)}%
+    </div>
   );
 }
 
