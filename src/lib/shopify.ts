@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 const SHOP_DOMAIN_KEY = "shopify.shopDomain";
 const ACCESS_TOKEN_KEY = "shopify.accessToken";
 const SCOPES_KEY = "shopify.scopes";
-const API_VERSION = "2024-10";
+export const API_VERSION = "2024-10";
 const META_KEY_PREFIX = "shopify.order.";
 
 export const SHOPIFY_SCOPES = [

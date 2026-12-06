@@ -1,7 +1,29 @@
 import "server-only";
-import { shopifyClient } from "@/lib/shopify-price";
+import { HttpError } from "@/lib/rbac";
+import { API_VERSION, getShopifyToken } from "@/lib/shopify";
 
 /** Read-only helpers for Shopify products (GraphQL Admin API). */
+
+/** Uses the same saved store connection as the Shopify orders page. */
+async function shopifyClient() {
+  const conn = await getShopifyToken();
+  if (!conn) throw new HttpError(503, "Shopify is not connected. Connect it from Settings first.");
+  return async (query: string, variables: Record<string, unknown>) => {
+    const res = await fetch(`https://${conn.shop}/admin/api/${API_VERSION}/graphql.json`, {
+      method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+      headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": conn.token },
+      body: JSON.stringify({ query, variables }),
+    });
+    const result = await res.json().catch(() => null);
+    if (!res.ok || !result || result.errors?.length || !result.data) {
+      const msg = result?.errors?.[0]?.message ?? `HTTP ${res.status}`;
+      throw new HttpError(502, `Shopify request failed: ${msg}`);
+    }
+    return result.data;
+  };
+}
 
 export interface ShopifyProductHit {
   id: string;
