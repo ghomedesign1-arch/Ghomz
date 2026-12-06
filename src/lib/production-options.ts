@@ -3,10 +3,18 @@ import { resolveProductCost } from "./product-cost";
 import { unitsPerBlock } from "./costing";
 import type { ProductionRunOption } from "@/components/dialogs/production-run-dialog";
 
-export async function getProductionRunOptions(): Promise<ProductionRunOption[]> {
+/**
+ * Pass `onlyIds` to build options for just those products (e.g. the product
+ * detail page needs only itself) — each option is a full BOM resolve, so the
+ * all-products version is expensive.
+ */
+export async function getProductionRunOptions(
+  onlyIds?: string[],
+): Promise<ProductionRunOption[]> {
   let products: { id: string; sku: string; name: string }[] = [];
   try {
     products = await prisma.product.findMany({
+      where: onlyIds ? { id: { in: onlyIds } } : undefined,
       orderBy: { name: "asc" },
       select: { id: true, sku: true, name: true },
     });
@@ -16,10 +24,12 @@ export async function getProductionRunOptions(): Promise<ProductionRunOption[]> 
   }
 
   const results: ProductionRunOption[] = [];
+  // Shared across the loop so parents / sub-products are resolved once.
+  const costCache: Parameters<typeof resolveProductCost>[2] = new Map();
 
   for (const p of products) {
     try {
-      const { product, breakdown } = await resolveProductCost(p.id);
+      const { product, breakdown } = await resolveProductCost(p.id, new Set(), costCache);
       const constraints: ProductionRunOption["constraints"] = [];
 
       for (const ps of product.sponges) {

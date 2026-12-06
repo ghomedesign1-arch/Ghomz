@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { canWrite } from "@/lib/rbac";
 import { ProductEditor } from "@/components/editor/product-editor";
-import { resolveProductCost } from "@/lib/product-cost";
+import { fastUnitCost } from "@/lib/product-cost-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +40,7 @@ export default async function ProductEditPage({ params }: PageProps) {
       prisma.bulkMaterial.findMany({ orderBy: { name: "asc" } }),
       prisma.pocketCoil.findMany({ orderBy: { name: "asc" } }),
       prisma.product.findMany({
-        select: { id: true, name: true, sku: true },
+        select: { id: true, name: true, sku: true, retailPrice: true, cachedUnitCost: true },
         orderBy: { name: "asc" },
       }),
     ]);
@@ -51,11 +51,12 @@ export default async function ProductEditPage({ params }: PageProps) {
   // cost preview can show composition cost without recomputing recursively
   // on every keystroke.
   const otherProducts = allProducts.filter((p) => p.id !== params.id);
+  // Saved (cached) costs come with the query above; only products never
+  // costed before are resolved live, and those are saved for next time.
   const productCosts: Record<string, number> = {};
   for (const op of otherProducts) {
     try {
-      const { breakdown } = await resolveProductCost(op.id);
-      productCosts[op.id] = breakdown.totalCost;
+      productCosts[op.id] = (await fastUnitCost(op)).unitCost;
     } catch {
       productCosts[op.id] = 0;
     }

@@ -103,7 +103,9 @@ export default async function ProductDetailPage({ params }: PageProps) {
   }
 
   const [runOptions, fabrics, writeAccess, adminAccess] = await Promise.all([
-    getProductionRunOptions(),
+    // Only this product: the dialog opens on it, and building options for
+    // every product (a full BOM walk each) was what made this page slow.
+    getProductionRunOptions([product.id]),
     prisma.fabric.findMany({ select: { id: true, name: true, costPerMeter: true }, orderBy: { name: "asc" } }),
     canWrite(),
     isAdmin(),
