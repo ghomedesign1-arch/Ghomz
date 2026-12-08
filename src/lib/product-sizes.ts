@@ -111,13 +111,20 @@ export async function createSize(baseId: string, sizeCm: number): Promise<void> 
       ],
     });
 
-    // Start the frame from the base BOM so only the differences need editing.
+    // Start the frame from an existing bed size (or, for the first size, the
+    // base BOM) so only the differences need editing.
+    const template = await tx.product.findFirst({
+      where: { parentId: base.id, sizeRole: "FRAME", id: { not: frame.id } },
+      orderBy: { sizeCm: "asc" },
+      select: { id: true },
+    });
+    const from = template?.id ?? base.id;
     const [sponges, fabrics, bulk, coils, manufacturing] = await Promise.all([
-      tx.productSponge.findMany({ where: { productId: base.id } }),
-      tx.productFabric.findMany({ where: { productId: base.id } }),
-      tx.productBulkMaterial.findMany({ where: { productId: base.id } }),
-      tx.productPocketCoil.findMany({ where: { productId: base.id } }),
-      tx.manufacturingCost.findMany({ where: { productId: base.id } }),
+      tx.productSponge.findMany({ where: { productId: from } }),
+      tx.productFabric.findMany({ where: { productId: from } }),
+      tx.productBulkMaterial.findMany({ where: { productId: from } }),
+      tx.productPocketCoil.findMany({ where: { productId: from } }),
+      tx.manufacturingCost.findMany({ where: { productId: from } }),
     ]);
     const strip = <T extends { id: string; productId: string }>(rows: T[]) =>
       rows.map(({ id: _id, productId: _p, ...rest }) => ({ ...rest, productId: frame.id }));

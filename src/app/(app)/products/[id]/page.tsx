@@ -117,6 +117,8 @@ export default async function ProductDetailPage({ params }: PageProps) {
   // Old colour variants vs. the new size variants (frame / mattress / with).
   const oldVariantCount = product.variants.filter((v) => !v.sizeRole).length;
   const sizes = !product.parentId ? await getSizes(product.id).catch(() => []) : [];
+  // Once a base product has sizes, its cost comes from the sizes' BOMs only.
+  const usesSizes = !product.parentId && sizes.length > 0;
 
   const priceSyncAccess = product.id === MUFFIN_ERP_ID && await currentRole() === "ADMIN";
 
@@ -277,14 +279,14 @@ export default async function ProductDetailPage({ params }: PageProps) {
               }}
             />
           )}
-          {writeAccess && (
+          {writeAccess && !usesSizes && (
             <Button asChild variant="outline">
               <Link href={`/products/${product.id}/edit`}>
                 <Pencil className="h-4 w-4" /> Edit BOM
               </Link>
             </Button>
           )}
-          {writeAccess && <RecalcCostButton productId={product.id} />}
+          {writeAccess && !usesSizes && <RecalcCostButton productId={product.id} />}
           {adminAccess && !product.parentId && oldVariantCount > 0 && (
             <RemoveVariantsButton
               productId={product.id}
@@ -336,6 +338,17 @@ export default async function ProductDetailPage({ params }: PageProps) {
         />
       )}
 
+      {usesSizes && (
+        <Card>
+          <CardContent className="p-5 text-sm text-muted-foreground">
+            This product&apos;s cost comes from its sizes. Edit the materials with the{" "}
+            <b>Bed</b> and <b>Mattress</b> buttons of each size above — open a size
+            (e.g. &quot;120 · without mattress&quot;) to see its full cost breakdown.
+          </CardContent>
+        </Card>
+      )}
+
+      {!usesSizes && (<>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
@@ -674,6 +687,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
           </Card>
         </TabsContent>
       </Tabs>
+      </>)}
     </div>
   );
 }

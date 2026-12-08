@@ -140,6 +140,23 @@ export async function getProducts(): Promise<{
         };
       }),
     );
+    // A base product with sizes has no BOM of its own: show the smallest
+    // size's bed (without mattress) cost and price instead.
+    const smallestFrame = new Map<string, { sizeCm: number; idx: number }>();
+    rows.forEach((r, idx) => {
+      if (r.sizeRole !== "FRAME" || !r.parentId || r.sizeCm == null) return;
+      const cur = smallestFrame.get(r.parentId);
+      if (!cur || r.sizeCm < cur.sizeCm) smallestFrame.set(r.parentId, { sizeCm: r.sizeCm, idx });
+    });
+    for (const item of resolved) {
+      const f = smallestFrame.get(item.id);
+      if (!f) continue;
+      const frame = resolved[f.idx];
+      item.unitCost = frame.unitCost;
+      item.retailPrice = frame.retailPrice;
+      item.retailMarginPct = frame.retailMarginPct;
+      item.cached = frame.cached;
+    }
     return { products: resolved, ready: true };
   } catch {
     return { products: DEMO_PRODUCTS, ready: false };
