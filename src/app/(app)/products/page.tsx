@@ -24,7 +24,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { PageHeader } from "@/components/layout/page-header";
-import { getProducts, type ProductListItem } from "@/lib/products-data";
+import { getProducts, type ProductListItem, type SizeLine } from "@/lib/products-data";
 import { formatLE } from "@/lib/costing";
 import { pct } from "@/lib/utils";
 import { GitBranch } from "lucide-react";
@@ -88,6 +88,72 @@ function MarginCell({
       <div className="text-[10px] text-muted-foreground">
         {pct(retailMarginPct)}
       </div>
+    </div>
+  );
+}
+
+function marginTone(pctValue: number): string {
+  return pctValue >= 25
+    ? "text-emerald-700 dark:text-emerald-300"
+    : pctValue >= 20
+      ? "text-amber-700 dark:text-amber-300"
+      : "text-destructive";
+}
+
+/** Sizes as columns, bed only / with mattress as rows: cost → price, margin. */
+function SizeGrid({ lines }: { lines: SizeLine[] }) {
+  const sizes = Array.from(new Set(lines.map((l) => l.sizeCm))).sort((a, b) => a - b);
+  const kinds = [false, true].filter((w) => lines.some((l) => l.withMattress === w));
+  const find = (sizeCm: number, w: boolean) =>
+    lines.find((l) => l.sizeCm === sizeCm && l.withMattress === w);
+  return (
+    <div className="ml-auto w-fit overflow-hidden rounded-lg border border-[hsl(30_20%_88%)] text-xs">
+      <table className="tabular-nums">
+        <thead className="bg-[hsl(36_25%_92%)] text-muted-foreground">
+          <tr>
+            <th className="px-3 py-1.5 text-left font-medium" />
+            {sizes.map((sz) => (
+              <th key={sz} className="px-3 py-1.5 text-right font-semibold text-foreground">
+                {sz} cm
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {kinds.map((w) => (
+            <tr key={String(w)} className="border-t border-[hsl(30_20%_90%)]">
+              <td className="whitespace-nowrap px-3 py-1.5 text-left text-muted-foreground">
+                {w ? "+ Mattress" : "Bed only"}
+              </td>
+              {sizes.map((sz) => {
+                const l = find(sz, w);
+                return (
+                  <td key={sz} className="whitespace-nowrap px-3 py-1.5 text-right">
+                    {!l ? (
+                      <span className="text-muted-foreground">—</span>
+                    ) : (
+                      <>
+                        <div>
+                          <span className="text-muted-foreground">
+                            {l.cached ? formatLE(l.unitCost) : "—"}
+                          </span>
+                          <span className="mx-1 text-muted-foreground">→</span>
+                          <span className="font-medium">{formatLE(l.retailPrice)}</span>
+                        </div>
+                        {l.cached && (
+                          <div className={`text-[11px] font-medium ${marginTone(l.retailMarginPct)}`}>
+                            +{formatLE(l.retailPrice - l.unitCost)} · {pct(l.retailMarginPct)}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -270,20 +336,26 @@ export default async function ProductsPage() {
                           {CATEGORY_LABEL[p.category] ?? p.category}
                         </Badge>
                       </TableCell>
+                      {p.sizeRows ? (
+                        <TableCell colSpan={4} className="py-3">
+                          <SizeGrid lines={p.sizeRows} />
+                        </TableCell>
+                      ) : (
+                        <>
                       <TableCell className="hidden text-right tabular-nums text-sm text-muted-foreground md:table-cell">
                         {p.widthCm} × {p.depthCm} × {p.heightCm} cm
                       </TableCell>
                       <TableCell className="hidden text-right tabular-nums text-muted-foreground md:table-cell">
-                        {p.sizeRows ? "" : p.cached === false ? "—" : formatLE(p.unitCost)}
+                        {p.cached === false ? "—" : formatLE(p.unitCost)}
                       </TableCell>
                       <TableCell className="text-right tabular-nums font-medium">
-                        {p.sizeRows ? "" : formatLE(p.retailPrice)}
+                        {formatLE(p.retailPrice)}
                       </TableCell>
                       <TableCell className="text-right">
-                        {!p.sizeRows && (
-                          <MarginCell unitCost={p.unitCost} retailPrice={p.retailPrice} retailMarginPct={p.retailMarginPct} cached={p.cached} />
-                        )}
+                        <MarginCell unitCost={p.unitCost} retailPrice={p.retailPrice} retailMarginPct={p.retailMarginPct} cached={p.cached} />
                       </TableCell>
+                        </>
+                      )}
                       <TableCell className="hidden text-right tabular-nums sm:table-cell">
                         {p.stockQty}
                       </TableCell>
@@ -296,41 +368,6 @@ export default async function ProductsPage() {
                         )}
                       </TableCell>
                     </TableRow>
-
-                    {p.sizeRows?.map((l) => (
-                      <TableRow key={`${l.sizeCm}-${l.withMattress}`} className="text-sm">
-                        <TableCell className="py-2 pl-16">
-                          <Link href={`/products/${p.id}`} className="hover:underline">
-                            <span className="font-medium tabular-nums">{l.sizeCm} cm</span>
-                            <span className="text-muted-foreground">
-                              {" · "}
-                              {l.withMattress ? "with mattress" : "without mattress"}
-                            </span>
-                          </Link>
-                          <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums md:hidden">
-                            Cost {l.cached ? formatLE(l.unitCost) : "—"}
-                          </div>
-                        </TableCell>
-                        <TableCell className="hidden sm:table-cell" />
-                        <TableCell className="hidden md:table-cell" />
-                        <TableCell className="hidden py-2 text-right tabular-nums text-muted-foreground md:table-cell">
-                          {l.cached ? formatLE(l.unitCost) : "—"}
-                        </TableCell>
-                        <TableCell className="py-2 text-right tabular-nums font-medium">
-                          {formatLE(l.retailPrice)}
-                        </TableCell>
-                        <TableCell className="py-2 text-right">
-                          <MarginCell
-                            unitCost={l.unitCost}
-                            retailPrice={l.retailPrice}
-                            retailMarginPct={l.retailMarginPct}
-                            cached={l.cached}
-                          />
-                        </TableCell>
-                        <TableCell className="hidden sm:table-cell" />
-                        <TableCell />
-                      </TableRow>
-                    ))}
 
                     {/* Variants are hidden from the catalog list to keep it
                      *  clean — the "N variants" badge above links to the
