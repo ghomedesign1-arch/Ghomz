@@ -28,12 +28,14 @@ export async function getSizes(baseId: string): Promise<SizeRow[]> {
     select: sizeSelect,
   });
   const bySize = new Map<number, SizeRow>();
-  for (const r of rows) {
+  const costs = await Promise.all(rows.map(async (r) => (await fastUnitCost(r)).unitCost));
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
     if (r.sizeCm == null) continue;
     const row =
       bySize.get(r.sizeCm) ??
       ({ sizeCm: r.sizeCm, frame: null, mattress: null, withMattress: null } as SizeRow);
-    const cost = (await fastUnitCost(r)).unitCost;
+    const cost = costs[i];
     if (r.sizeRole === "FRAME")
       row.frame = { id: r.id, cost, price: r.retailPrice, linked: r.aliasSkus.length };
     else if (r.sizeRole === "MATTRESS") row.mattress = { id: r.id, cost };

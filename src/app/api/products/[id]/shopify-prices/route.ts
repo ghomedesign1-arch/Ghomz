@@ -4,6 +4,9 @@ import { HttpError, requireRole, withApi } from "@/lib/rbac";
 import { priceChanges } from "@/lib/shopify-size-match";
 import { updateVariantPrices } from "@/lib/shopify-products";
 
+// Shopify can take several seconds to answer; don't cut the request off.
+export const maxDuration = 60;
+
 async function linkedId(id: string) {
   const p = await prisma.product.findUnique({ where: { id }, select: { shopifyProductId: true } });
   if (!p?.shopifyProductId) throw new HttpError(422, "Link a Shopify product first");

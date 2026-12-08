@@ -4,6 +4,9 @@ import { HttpError, requireRole, withApi } from "@/lib/rbac";
 import { createSize, getSizes } from "@/lib/product-sizes";
 import { invalidateProductCosts } from "@/lib/product-cost-cache";
 
+// Shopify can take several seconds to answer; don't cut the request off.
+export const maxDuration = 60;
+
 /** GET — sizes of this base product with cost and price per size. */
 export const GET = withApi(async (
   _req: NextRequest,

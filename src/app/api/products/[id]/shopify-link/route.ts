@@ -4,6 +4,9 @@ import { HttpError, requireRole, withApi } from "@/lib/rbac";
 import { searchShopifyProducts } from "@/lib/shopify-products";
 import { buildMatches, type MatchRow } from "@/lib/shopify-size-match";
 
+// Shopify can take several seconds to answer; don't cut the request off.
+export const maxDuration = 60;
+
 /**
  * GET ?q=…          — search Shopify products to link.
  * GET ?preview=1    — how each variant of the linked Shopify product maps.
