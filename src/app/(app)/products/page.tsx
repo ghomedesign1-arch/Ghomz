@@ -43,6 +43,20 @@ const CATEGORY_LABEL: Record<string, string> = {
   OTHER:        "Other",
 };
 
+/** Order and headings of the catalog sections. */
+const CATEGORY_SECTIONS: { key: string; title: string }[] = [
+  { key: "KIDS_BED", title: "Beds" },
+  { key: "L_SHAPE_SOFA", title: "L-Shape sofas" },
+  { key: "MODULAR_SOFA", title: "Modular sofas" },
+  { key: "SOFA_3_SEAT", title: "3-Seat sofas" },
+  { key: "SOFA_2_SEAT", title: "2-Seat sofas" },
+  { key: "CHAIR", title: "Chairs" },
+  { key: "OTTOMAN", title: "Ottomans" },
+  { key: "BEAN_SEAT", title: "Bean seats" },
+  { key: "OUTDOOR", title: "Outdoor" },
+  { key: "OTHER", title: "Other" },
+];
+
 function MarginCell({
   unitCost,
   retailPrice,
@@ -122,6 +136,15 @@ export default async function ProductsPage() {
     }
   }
 
+  const known = new Set(CATEGORY_SECTIONS.map((c) => c.key));
+  const sections = [
+    ...CATEGORY_SECTIONS.map((c) => ({
+      ...c,
+      items: topLevel.filter((p) => p.category === c.key),
+    })),
+    { key: "__rest", title: "Uncategorised", items: topLevel.filter((p) => !known.has(p.category)) },
+  ].filter((sec) => sec.items.length > 0);
+
   const totalSkus = products.length;
   const families  = topLevel.filter((p) => variantsByParent.has(p.id)).length;
 
@@ -180,7 +203,17 @@ export default async function ProductsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {topLevel.map((p) => {
+              {sections.map((sec) => (
+                <React.Fragment key={sec.key}>
+                  <TableRow className="bg-muted/50 hover:bg-muted/50">
+                    <TableCell colSpan={8} className="py-2">
+                      <span className="font-semibold">{sec.title}</span>
+                      <span className="ml-2 text-xs text-muted-foreground">
+                        {sec.items.length} product{sec.items.length !== 1 ? "s" : ""}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+              {sec.items.map((p) => {
                 const variants = variantsByParent.get(p.id) ?? [];
                 const isFamily = variants.length > 0;
 
@@ -266,6 +299,8 @@ export default async function ProductsPage() {
                   </React.Fragment>
                 );
               })}
+                </React.Fragment>
+              ))}
             </TableBody>
           </Table>
         </CardContent>
