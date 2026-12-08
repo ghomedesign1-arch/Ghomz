@@ -130,3 +130,71 @@ export async function applyShopifyLinks(baseId: string, shopifyProductId: string
   );
   return { linked: matched.length, unmatched: rows.length - matched.length };
 }
+
+
+export interface SkuProposal {
+  shopifyVariantId: string;
+  title: string;
+  sku: string;
+}
+
+const skuPart = (s: string) =>
+  s.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 14);
+
+/**
+ * SKUs for the Shopify variants that have none:
+ * BASE-SIZE-COLOUR-WM (with mattress) / -NM (without), e.g. GH-NEST-BED-120-LIGHTBEIGE-WM.
+ * Each is unique on the product and not used by any ERP product.
+ */
+export async function proposeMissingSkus(baseId: string, shopifyProductId: string) {
+  const [product, base] = await Promise.all([
+    getShopifyProduct(shopifyProductId),
+    prisma.product.findUnique({ where: { id: baseId }, select: { sku: true, mattressOnly: true } }),
+  ]);
+  if (!product) throw new HttpError(404, "Shopify product not found");
+  if (!base) throw new HttpError(404, "Product not found");
+  const prefix = base.sku.toUpperCase().replace(/[^A-Z0-9-]+/g, "-").replace(/-+$/, "");
+  const taken = new Set(product.variants.map((v) => v.sku?.toUpperCase()).filter(Boolean) as string[]);
+  const proposals: SkuProposal[] = [];
+  for (const v of product.variants) {
+    if (v.sku) continue;
+    const parsed = parseShopifyVariant(v);
+    const withMattress = base.mattressOnly ? true : parsed.withMattress;
+    const colour = v.options
+      .filter((o) => !/\d/.test(o) && !/^(with|without)( mattress)?$/i.test(o.trim()))
+      .map(skuPart)
+      .filter(Boolean)
+      .join("-");
+    const parts = [
+      prefix,
+      parsed.sizeCm != null ? String(parsed.sizeCm) : null,
+      colour || null,
+      withMattress == null ? null : withMattress ? "WM" : "NM",
+    ].filter(Boolean);
+    let sku = parts.join("-");
+    let n = 2;
+    while (taken.has(sku)) sku = `${parts.join("-")}-${n++}`;
+    taken.add(sku);
+    proposals.push({ shopifyVariantId: v.id, title: v.title, sku });
+  }
+  // Don't reuse a SKU an ERP product already owns.
+  if (proposals.length) {
+    const clash = await prisma.product.findMany({
+      where: {
+        OR: [
+          { sku: { in: proposals.map((p) => p.sku) } },
+          { aliasSkus: { hasSome: proposals.map((p) => p.sku) } },
+        ],
+      },
+      select: { sku: true, aliasSkus: true },
+    });
+    const used = new Set(clash.flatMap((c) => [c.sku, ...c.aliasSkus].map((x) => x.toUpperCase())));
+    for (const p of proposals) {
+      let n = 2;
+      const stem = p.sku;
+      while (used.has(p.sku) || (p.sku !== stem && taken.has(p.sku))) p.sku = `${stem}-${n++}`;
+      taken.add(p.sku);
+    }
+  }
+  return { productId: product.id, proposals };
+}

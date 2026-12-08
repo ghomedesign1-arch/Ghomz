@@ -295,6 +295,7 @@ function ShopifyLink({
   const [results, setResults] = React.useState<{ id: string; title: string; variantsCount: number }[] | null>(null);
   const [preview, setPreview] = React.useState<{ title: string; rows: MatchRow[] } | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [skuPlan, setSkuPlan] = React.useState<{ shopifyVariantId: string; title: string; sku: string }[] | null>(null);
   const base = `/api/products/${productId}/shopify-link`;
 
   async function wrap(fn: () => Promise<void>) {
@@ -351,6 +352,8 @@ function ShopifyLink({
 
   const matched = preview?.rows.filter((r) => r.targetId) ?? [];
   const unmatched = preview?.rows.filter((r) => !r.targetId) ?? [];
+  const noSku = preview?.rows.filter((r) => !r.sku).length ?? 0;
+  const skuBase = `/api/products/${productId}/shopify-skus`;
 
   return (
     <div className="space-y-2 rounded-lg border p-3">
@@ -390,6 +393,57 @@ function ShopifyLink({
               </tbody>
             </table>
           </div>
+          {noSku > 0 && !skuPlan && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => wrap(async () => setSkuPlan((await call(skuBase, "GET")).proposals))}
+            >
+              Create SKUs for {noSku} variant{noSku === 1 ? "" : "s"}…
+            </Button>
+          )}
+          {skuPlan && (
+            <div className="space-y-2 rounded border border-amber-300 bg-amber-50/60 p-2">
+              <p className="text-xs">
+                These SKUs will be written to the variants <b>in Shopify</b> (only variants that have no SKU):
+              </p>
+              <div className="max-h-56 overflow-y-auto rounded border bg-background">
+                <table className="w-full text-xs">
+                  <tbody>
+                    {skuPlan.map((p) => (
+                      <tr key={p.shopifyVariantId} className="border-b last:border-0">
+                        <td className="px-2 py-1">{p.title}</td>
+                        <td className="px-2 py-1 font-mono">{p.sku}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy || skuPlan.length === 0}
+                  onClick={() =>
+                    wrap(async () => {
+                      if (!window.confirm(`Write ${skuPlan.length} SKUs to Shopify?`)) return;
+                      const res = await call(skuBase, "POST", {
+                        expected: skuPlan.map((p) => ({ id: p.shopifyVariantId, sku: p.sku })),
+                      });
+                      toast.success(`${res.written} of ${res.total} SKUs saved in Shopify`);
+                      setSkuPlan(null);
+                      setPreview(await call(base, "GET"));
+                    })
+                  }
+                >
+                  <Check className="h-3.5 w-3.5" /> Write {skuPlan.length} SKUs to Shopify
+                </Button>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSkuPlan(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
           {unmatched.length > 0 && (
             <p className="text-xs text-rose-700">
               {unmatched.length} variants don&apos;t match — fix their name/SKU in Shopify or add the missing size.

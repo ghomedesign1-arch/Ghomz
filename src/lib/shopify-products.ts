@@ -276,6 +276,30 @@ export async function updateVariantPrices(
   );
 }
 
+const SKU_UPDATE = `mutation Skus($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+  productVariantsBulkUpdate(productId: $productId, variants: $variants) {
+    productVariants { id sku }
+    userErrors { field message }
+  }
+}`;
+
+/** Sets variant SKUs on one Shopify product; returns the SKUs Shopify saved. */
+export async function updateVariantSkus(
+  productId: string,
+  skus: { id: string; sku: string }[],
+): Promise<Map<string, string>> {
+  const client = await shopifyClient();
+  const data = await client(SKU_UPDATE, {
+    productId,
+    variants: skus.map((v) => ({ id: v.id, inventoryItem: { sku: v.sku } })),
+  });
+  const errs = data.productVariantsBulkUpdate?.userErrors ?? [];
+  if (errs.length) throw new HttpError(422, `Shopify: ${errs[0].message}`);
+  return new Map(
+    (data.productVariantsBulkUpdate?.productVariants ?? []).map((v: { id: string; sku: string | null }) => [v.id, v.sku ?? ""]),
+  );
+}
+
 const IMAGE_QUERY = `query Img($id: ID!) { product(id: $id) { featuredImage { url } } }`;
 
 /** The product's main image URL on Shopify's CDN, if any. */
