@@ -257,11 +257,6 @@ export default async function ProductDetailPage({ params }: PageProps) {
                 </span>
               )}
             </h1>
-            {product.description && (
-              <p className="max-w-2xl text-sm text-muted-foreground">
-                {product.description}
-              </p>
-            )}
           </div>
         </div>
         {/* Action buttons: 2-col grid on mobile (clean rows of equal-width
