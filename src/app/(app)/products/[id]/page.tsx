@@ -44,6 +44,7 @@ import { RecalcCostButton } from "@/components/products/recalc-cost-button";
 import { RemoveVariantsButton } from "@/components/products/remove-variants-button";
 import { SizesPanel } from "@/components/products/sizes-panel";
 import { getSizes } from "@/lib/product-sizes";
+import { SizeCatalogue, type SizeSheet } from "@/components/products/size-catalogue";
 import { resolveProductCost } from "@/lib/product-cost";
 import { fastUnitCost } from "@/lib/product-cost-cache";
 import {
@@ -119,6 +120,22 @@ export default async function ProductDetailPage({ params }: PageProps) {
   const sizes = !product.parentId ? await getSizes(product.id).catch(() => []) : [];
   // Once a base product has sizes, its cost comes from the sizes' BOMs only.
   const usesSizes = !product.parentId && sizes.length > 0;
+  const sizeSheets: SizeSheet[] = usesSizes
+    ? await Promise.all(
+        sizes.map(async (s) => {
+          const load = (id?: string) =>
+            id ? resolveProductCost(id, new Set(), costCache).catch(() => null) : Promise.resolve(null);
+          const [frame, mattress] = await Promise.all([load(s.frame?.id), load(s.mattress?.id)]);
+          return {
+            sizeCm: s.sizeCm,
+            frame,
+            mattress,
+            priceWithout: s.frame?.price ?? 0,
+            priceWith: s.withMattress?.price ?? 0,
+          };
+        }),
+      )
+    : [];
 
   const priceSyncAccess = product.id === MUFFIN_ERP_ID && await currentRole() === "ADMIN";
 
@@ -337,11 +354,13 @@ export default async function ProductDetailPage({ params }: PageProps) {
         <Card>
           <CardContent className="p-5 text-sm text-muted-foreground">
             This product&apos;s cost comes from its sizes. Edit the materials with the{" "}
-            <b>Bed</b> and <b>Mattress</b> buttons of each size above — open a size
-            (e.g. &quot;120 · without mattress&quot;) to see its full cost breakdown.
+            <b>Bed</b> and <b>Mattress</b> buttons of each size above. The cost sheet
+            of each size is below.
           </CardContent>
         </Card>
       )}
+
+      {usesSizes && <SizeCatalogue name={product.name} sheets={sizeSheets} />}
 
       {!usesSizes && (<>
       <div className="grid gap-4 lg:grid-cols-3">

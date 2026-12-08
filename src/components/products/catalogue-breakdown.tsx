@@ -16,6 +16,10 @@ interface CatalogueBreakdownProps {
   /** Map of childProductId → its resolved total unit cost. Used to display
    *  per-row subtotals in the "Included products" table. */
   childCosts?: Record<string, number>;
+  /** Italic heading above "Cost breakdown". Default "Sponge Couch". */
+  heading?: string;
+  /** Replaces the W×D×H line under the hardness, e.g. "120 cm · with mattress". */
+  dimsLabel?: string;
 }
 
 /**
@@ -46,6 +50,8 @@ export function CatalogueBreakdown({
   breakdown,
   vatRate = 0.14,
   childCosts = {},
+  heading = "Sponge Couch",
+  dimsLabel,
 }: CatalogueBreakdownProps) {
   const spongeRows = product.sponges.map((ps) => {
     const blockCost = spongeBlockCost(ps.sponge);
@@ -102,7 +108,7 @@ export function CatalogueBreakdown({
       {/* ── Header ───────────────────────────────────────────────── */}
       <header className="space-y-1.5">
         <div className="font-display text-xl italic tracking-tight text-[#5a4a36] dark:text-sand-200 sm:text-2xl">
-          Sponge Couch
+          {heading}
         </div>
         <h2 className="font-display text-2xl font-bold uppercase tracking-tight sm:text-3xl md:text-4xl">
           Cost Breakdown
@@ -116,7 +122,7 @@ export function CatalogueBreakdown({
         <div className="flex items-center gap-2 pt-1">
           <Bullet>1</Bullet>
           <span className="font-medium tabular-nums">
-            {product.widthCm}x{product.depthCm}x{product.heightCm}
+            {dimsLabel ?? `${product.widthCm}x${product.depthCm}x${product.heightCm}`}
           </span>
         </div>
       </header>
