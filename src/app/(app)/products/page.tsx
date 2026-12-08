@@ -6,6 +6,7 @@ import { AddProductButton } from "@/components/row-actions/add-buttons";
 import { ProductRowActions } from "@/components/row-actions/product-row-actions";
 import { ProductImageUpload } from "@/components/products/product-image-upload";
 import { WarmCacheButton } from "@/components/products/warm-cache-button";
+import { ImportShopifyButton } from "@/components/products/import-shopify-button";
 import { canWrite, isAdmin } from "@/lib/rbac";
 import {
   Card,
@@ -170,6 +171,7 @@ export default async function ProductsPage() {
                 <a href="/products/color-merge">Merge colours</a>
               </Button>
             )}
+            {adminAccess && <ImportShopifyButton />}
             {writeAccess && <WarmCacheButton />}
             {writeAccess && <AddProductButton />}
           </>

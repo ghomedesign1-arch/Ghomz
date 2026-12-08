@@ -1,4 +1,5 @@
 import "server-only";
+import { prisma } from "@/lib/prisma";
 import { HttpError } from "@/lib/rbac";
 import { getShopifyProduct } from "@/lib/shopify-products";
 import { getSizes, parseShopifyVariant } from "@/lib/product-sizes";
@@ -83,4 +84,45 @@ export async function priceChanges(baseId: string, shopifyProductId: string) {
     });
   }
   return { title, productId, changes, same, skipped };
+}
+
+/**
+ * Stores each matched Shopify SKU on its size variant (removing it from any
+ * other product). Refuses if a SKU is still an old variant's main SKU.
+ */
+export async function applyShopifyLinks(baseId: string, shopifyProductId: string) {
+  const { rows } = await buildMatches(baseId, shopifyProductId);
+  const matched = rows.filter((r) => r.targetId && r.sku) as (MatchRow & {
+    targetId: string;
+    sku: string;
+  })[];
+  const skus = matched.map((r) => r.sku);
+
+  // A Shopify SKU that is still another product's main SKU (an old colour
+  // variant) must be removed first, or orders would match two products.
+  const owners = await prisma.product.findMany({
+    where: { sku: { in: skus } },
+    select: { sku: true, name: true, variantName: true },
+  });
+  if (owners.length > 0) {
+    throw new HttpError(
+      409,
+      `Remove the old variants first — ${owners.length} Shopify SKUs still belong to old variants (e.g. ${owners[0].sku}).`,
+    );
+  }
+
+  const holders = await prisma.product.findMany({
+    where: { OR: [{ aliasSkus: { hasSome: skus } }, { id: { in: matched.map((m) => m.targetId) } }] },
+    select: { id: true, aliasSkus: true },
+  });
+  const next = new Map(holders.map((h) => [h.id, new Set(h.aliasSkus)]));
+  for (const set of Array.from(next.values())) for (const s of skus) set.delete(s);
+  for (const m of matched) next.get(m.targetId)?.add(m.sku);
+
+  await prisma.$transaction(
+    Array.from(next.entries()).map(([id, set]) =>
+      prisma.product.update({ where: { id }, data: { aliasSkus: Array.from(set) } }),
+    ),
+  );
+  return { linked: matched.length, unmatched: rows.length - matched.length };
 }

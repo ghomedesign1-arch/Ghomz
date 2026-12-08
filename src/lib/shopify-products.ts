@@ -275,3 +275,12 @@ export async function updateVariantPrices(
     (data.productVariantsBulkUpdate?.productVariants ?? []).map((v: { id: string; price: string }) => [v.id, v.price]),
   );
 }
+
+const IMAGE_QUERY = `query Img($id: ID!) { product(id: $id) { featuredImage { url } } }`;
+
+/** The product's main image URL on Shopify's CDN, if any. */
+export async function getShopifyProductImage(id: string): Promise<string | null> {
+  const client = await shopifyClient();
+  const data = await client(IMAGE_QUERY, { id });
+  return data.product?.featuredImage?.url ?? null;
+}
