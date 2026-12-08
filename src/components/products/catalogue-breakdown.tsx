@@ -111,16 +111,16 @@ export function CatalogueBreakdown({
   const priceWithVat = priceCost * (1 + vatRate);
 
   return (
-    <article className="rounded-2xl border bg-[#F2ECE2] p-4 text-[#332919] dark:bg-sand-900 dark:text-sand-50 sm:p-6 md:p-8">
+    <article className="rounded-2xl border bg-[#F3F4F6] p-4 text-[#111111] dark:bg-sand-900 dark:text-sand-50 sm:p-6 md:p-8">
       {/* ── Header ───────────────────────────────────────────────── */}
       <header className="space-y-1.5">
-        <div className="font-display text-xl italic tracking-tight text-[#5a4a36] dark:text-sand-200 sm:text-2xl">
+        <div className="font-display text-xl italic tracking-tight text-[#4B5563] dark:text-sand-200 sm:text-2xl">
           {heading}
         </div>
         <h2 className="font-display text-2xl font-bold uppercase tracking-tight sm:text-3xl md:text-4xl">
           Cost Breakdown
         </h2>
-        <div className="pt-2 font-display italic text-[#5a4a36] dark:text-sand-200">
+        <div className="pt-2 font-display italic text-[#4B5563] dark:text-sand-200">
           Total Cost For
         </div>
         <div className="font-bold uppercase tracking-wide">
@@ -273,7 +273,7 @@ export function CatalogueBreakdown({
               );
             })}
           </CatalogueTable>
-          <p className="mt-2 text-[11px] italic text-[#5a4a36] dark:text-sand-200">
+          <p className="mt-2 text-[11px] italic text-[#4B5563] dark:text-sand-200">
             Sub-product cost contribution: {formatLE(breakdown.compositionCost)}.
             Already included in the Total Cost above.
           </p>
@@ -293,7 +293,7 @@ export function CatalogueBreakdown({
         </div>
       </div>
 
-      <footer className="mt-6 flex items-center justify-between border-t border-[#d6c4a6] pt-3 text-xs text-[#8b6e45]">
+      <footer className="mt-6 flex items-center justify-between border-t border-[#D1D5DB] pt-3 text-xs text-[#6B7280]">
         <span>G-Homz · {product.sku}</span>
         <span>Cost figures recalculate live from the product BOM</span>
       </footer>
@@ -314,9 +314,9 @@ function CatalogueTable({
   // and let the user horizontally swipe the table on mobile instead of
   // seeing columns get squashed to unreadable widths.
   return (
-    <div className="overflow-x-auto rounded-lg border border-[#d6c4a6] bg-white text-xs sm:text-sm dark:border-sand-700 dark:bg-sand-800 scrollbar-thin">
+    <div className="overflow-x-auto rounded-lg border border-[#D1D5DB] bg-white text-xs sm:text-sm dark:border-sand-700 dark:bg-sand-800 scrollbar-thin">
       <table className="w-full min-w-max">
-        <thead className="bg-[#FAF7F2] text-[9px] uppercase tracking-wider text-[#5a4a36] sm:text-[10px] dark:bg-sand-700 dark:text-sand-100">
+        <thead className="bg-[#F9FAFB] text-[9px] uppercase tracking-wider text-[#4B5563] sm:text-[10px] dark:bg-sand-700 dark:text-sand-100">
           <tr>
             {headers.map((h) => (
               <th
@@ -328,7 +328,7 @@ function CatalogueTable({
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#e6dbc8] dark:divide-sand-700">
+        <tbody className="divide-y divide-[#E5E7EB] dark:divide-sand-700">
           {children}
         </tbody>
       </table>
@@ -367,14 +367,14 @@ function SummaryRow({
   return (
     <div
       className={cn(
-        "rounded-lg border border-[#d6c4a6] bg-white px-4 py-3 dark:border-sand-700 dark:bg-sand-800",
-        emphasis && "bg-[#3a2a18] text-sand-50 dark:bg-sand-700",
+        "rounded-lg border border-[#D1D5DB] bg-white px-4 py-3 dark:border-sand-700 dark:bg-sand-800",
+        emphasis && "bg-[#111111] text-sand-50 dark:bg-sand-700",
       )}
     >
       <div
         className={cn(
           "text-[10px] uppercase tracking-wider",
-          emphasis ? "text-sand-200" : "text-[#8b6e45] dark:text-sand-200",
+          emphasis ? "text-sand-200" : "text-[#6B7280] dark:text-sand-200",
         )}
       >
         {label}
@@ -388,7 +388,7 @@ function SummaryRow({
 
 function Bullet({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#332919] text-[10px] font-bold text-sand-50 dark:bg-sand-100 dark:text-sand-900">
+    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#111111] text-[10px] font-bold text-sand-50 dark:bg-sand-100 dark:text-sand-900">
       {children}
     </span>
   );
