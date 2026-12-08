@@ -100,60 +100,61 @@ function marginTone(pctValue: number): string {
       : "text-destructive";
 }
 
-/** Sizes as columns, bed only / with mattress as rows: cost → price, margin. */
+/** One block per size; inside it, bed only and with mattress together. */
 function SizeGrid({ lines }: { lines: SizeLine[] }) {
   const sizes = Array.from(new Set(lines.map((l) => l.sizeCm))).sort((a, b) => a - b);
-  const kinds = [false, true].filter((w) => lines.some((l) => l.withMattress === w));
-  const find = (sizeCm: number, w: boolean) =>
-    lines.find((l) => l.sizeCm === sizeCm && l.withMattress === w);
   return (
-    <div className="ml-auto w-fit overflow-hidden rounded-lg border border-[hsl(30_20%_88%)] text-xs">
-      <table className="tabular-nums">
-        <thead className="bg-[hsl(36_25%_92%)] text-muted-foreground">
-          <tr>
-            <th className="px-3 py-1.5 text-left font-medium" />
-            {sizes.map((sz) => (
-              <th key={sz} className="px-3 py-1.5 text-right font-semibold text-foreground">
-                {sz} cm
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {kinds.map((w) => (
-            <tr key={String(w)} className="border-t border-[hsl(30_20%_90%)]">
-              <td className="whitespace-nowrap px-3 py-1.5 text-left text-muted-foreground">
-                {w ? "+ Mattress" : "Bed only"}
-              </td>
-              {sizes.map((sz) => {
-                const l = find(sz, w);
-                return (
-                  <td key={sz} className="whitespace-nowrap px-3 py-1.5 text-right">
-                    {!l ? (
-                      <span className="text-muted-foreground">—</span>
-                    ) : (
-                      <>
-                        <div>
-                          <span className="text-muted-foreground">
-                            {l.cached ? formatLE(l.unitCost) : "—"}
-                          </span>
-                          <span className="mx-1 text-muted-foreground">→</span>
-                          <span className="font-medium">{formatLE(l.retailPrice)}</span>
-                        </div>
-                        {l.cached && (
-                          <div className={`text-[11px] font-medium ${marginTone(l.retailMarginPct)}`}>
-                            +{formatLE(l.retailPrice - l.unitCost)} · {pct(l.retailMarginPct)}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="flex flex-wrap justify-end gap-2 text-xs tabular-nums">
+      {sizes.map((sz) => {
+        const group = lines
+          .filter((l) => l.sizeCm === sz)
+          .sort((x, y) => Number(x.withMattress) - Number(y.withMattress));
+        return (
+          <div
+            key={sz}
+            className="overflow-hidden rounded-lg border border-[hsl(30_20%_88%)] bg-card"
+          >
+            <div className="bg-[hsl(36_25%_92%)] px-3 py-1 text-left font-semibold">
+              {sz} cm
+            </div>
+            <table>
+              <thead className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-3 pt-1.5 text-left font-medium" />
+                  <th className="px-2 pt-1.5 text-right font-medium">Cost</th>
+                  <th className="px-2 pt-1.5 text-right font-medium">Price</th>
+                  <th className="px-3 pt-1.5 text-right font-medium">Margin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {group.map((l) => (
+                  <tr key={String(l.withMattress)}>
+                    <td className="whitespace-nowrap px-3 py-1 text-left text-muted-foreground">
+                      {l.withMattress ? "With mattress" : "Without"}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1 text-right text-muted-foreground">
+                      {l.cached ? formatLE(l.unitCost) : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1 text-right font-medium">
+                      {formatLE(l.retailPrice)}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-3 py-1 text-right font-medium ${
+                        l.cached ? marginTone(l.retailMarginPct) : "text-muted-foreground"
+                      }`}
+                    >
+                      {l.cached
+                        ? `${formatLE(l.retailPrice - l.unitCost)} · ${pct(l.retailMarginPct)}`
+                        : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="h-1" />
+          </div>
+        );
+      })}
     </div>
   );
 }
