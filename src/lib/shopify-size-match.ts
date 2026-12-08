@@ -138,12 +138,30 @@ export interface SkuProposal {
   sku: string;
 }
 
+const COLOUR_CODES: Record<string, string> = {
+  GREY: "GY", GRAY: "GY", IVORY: "IV", TAUPE: "TP", BLACK: "BK", BROWN: "BR",
+  BEIGE: "BG", WHITE: "WH", PINK: "PK", GREEN: "GN", BLUE: "BL", CREAM: "CR",
+  OLIVE: "OL", MUSTARD: "MS", RED: "RD", YELLOW: "YL", ORANGE: "OR", PURPLE: "PR",
+  NAVY: "NV", CAMEL: "CM", SAND: "SD", MOCHA: "MC", COFFEE: "CF", ROSE: "RS",
+  LILAC: "LL", MINT: "MT", SAGE: "SG", TERRACOTTA: "TC", CHARCOAL: "CH",
+};
+
+/** Short colour code: initials of each word, or a known two-letter code. */
+function colourCode(colour: string): string {
+  const words = colour.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  if (words.length === 0) return "";
+  if (words.length === 1) return COLOUR_CODES[words[0]] ?? words[0].slice(0, 2);
+  return words.map((w) => w[0]).join("");
+}
+
 const skuPart = (s: string) =>
   s.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 14);
 
 /**
  * SKUs for the Shopify variants that have none:
- * BASE-SIZE-COLOUR-WM (with mattress) / -NM (without), e.g. GH-NEST-BED-120-LIGHTBEIGE-WM.
+ * BASE-SIZE-COLOUR-WM (with mattress) / -NM (without), e.g. GH-BABY-BLOOM-80-MG-WM.
+ * Colour is a short code (Light Beige → LB, Grey → GY); if two colours of the
+ * product would share a code, those colours use their full name instead.
  * Each is unique on the product and not used by any ERP product.
  */
 export async function proposeMissingSkus(baseId: string, shopifyProductId: string) {
@@ -155,14 +173,27 @@ export async function proposeMissingSkus(baseId: string, shopifyProductId: strin
   if (!base) throw new HttpError(404, "Product not found");
   const prefix = base.sku.toUpperCase().replace(/[^A-Z0-9-]+/g, "-").replace(/-+$/, "");
   const taken = new Set(product.variants.map((v) => v.sku?.toUpperCase()).filter(Boolean) as string[]);
+  const colourOf = (options: string[]) =>
+    options.filter((o) => !/\d/.test(o) && !/^(with|without)( mattress)?$/i.test(o.trim()));
+  // Short code per colour; colours whose codes collide keep their full name.
+  const colours = Array.from(new Set(product.variants.flatMap((v) => colourOf(v.options))));
+  const byCode = new Map<string, string[]>();
+  for (const c of colours) {
+    const code = colourCode(c);
+    byCode.set(code, [...(byCode.get(code) ?? []), c]);
+  }
+  const codeFor = new Map<string, string>();
+  for (const c of colours) {
+    const code = colourCode(c);
+    codeFor.set(c, code && (byCode.get(code)?.length ?? 0) === 1 ? code : skuPart(c));
+  }
   const proposals: SkuProposal[] = [];
   for (const v of product.variants) {
     if (v.sku) continue;
     const parsed = parseShopifyVariant(v);
     const withMattress = base.mattressOnly ? true : parsed.withMattress;
-    const colour = v.options
-      .filter((o) => !/\d/.test(o) && !/^(with|without)( mattress)?$/i.test(o.trim()))
-      .map(skuPart)
+    const colour = colourOf(v.options)
+      .map((c) => codeFor.get(c) ?? skuPart(c))
       .filter(Boolean)
       .join("-");
     const parts = [
