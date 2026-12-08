@@ -111,7 +111,7 @@ export function CatalogueBreakdown({
   const priceWithVat = priceCost * (1 + vatRate);
 
   return (
-    <article className="rounded-2xl border bg-[#F3F4F6] p-4 text-[#111111] dark:bg-sand-900 dark:text-sand-50 sm:p-6 md:p-8">
+    <article className="rounded-2xl border bg-[hsl(36_25%_92%)] p-4 text-[#111111] dark:bg-sand-900 dark:text-sand-50 sm:p-6 md:p-8">
       {/* ── Header ───────────────────────────────────────────────── */}
       <header className="space-y-1.5">
         <div className="font-display text-xl italic tracking-tight text-[#4B5563] dark:text-sand-200 sm:text-2xl">
@@ -293,7 +293,7 @@ export function CatalogueBreakdown({
         </div>
       </div>
 
-      <footer className="mt-6 flex items-center justify-between border-t border-[#D1D5DB] pt-3 text-xs text-[#6B7280]">
+      <footer className="mt-6 flex items-center justify-between border-t border-[hsl(30_20%_85%)] pt-3 text-xs text-[#6B7280]">
         <span>G-Homz · {product.sku}</span>
         <span>Cost figures recalculate live from the product BOM</span>
       </footer>
@@ -314,9 +314,9 @@ function CatalogueTable({
   // and let the user horizontally swipe the table on mobile instead of
   // seeing columns get squashed to unreadable widths.
   return (
-    <div className="overflow-x-auto rounded-lg border border-[#D1D5DB] bg-white text-xs sm:text-sm dark:border-sand-700 dark:bg-sand-800 scrollbar-thin">
+    <div className="overflow-x-auto rounded-lg border border-[hsl(30_20%_85%)] bg-white text-xs sm:text-sm dark:border-sand-700 dark:bg-sand-800 scrollbar-thin">
       <table className="w-full min-w-max">
-        <thead className="bg-[#F9FAFB] text-[9px] uppercase tracking-wider text-[#4B5563] sm:text-[10px] dark:bg-sand-700 dark:text-sand-100">
+        <thead className="bg-[hsl(36_30%_97%)] text-[9px] uppercase tracking-wider text-[#4B5563] sm:text-[10px] dark:bg-sand-700 dark:text-sand-100">
           <tr>
             {headers.map((h) => (
               <th
@@ -328,7 +328,7 @@ function CatalogueTable({
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#E5E7EB] dark:divide-sand-700">
+        <tbody className="divide-y divide-[hsl(30_20%_90%)] dark:divide-sand-700">
           {children}
         </tbody>
       </table>
@@ -367,7 +367,7 @@ function SummaryRow({
   return (
     <div
       className={cn(
-        "rounded-lg border border-[#D1D5DB] bg-white px-4 py-3 dark:border-sand-700 dark:bg-sand-800",
+        "rounded-lg border border-[hsl(30_20%_85%)] bg-white px-4 py-3 dark:border-sand-700 dark:bg-sand-800",
         emphasis && "bg-[#111111] text-sand-50 dark:bg-sand-700",
       )}
     >
