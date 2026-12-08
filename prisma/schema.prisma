@@ -338,6 +338,8 @@ model Product {
   /// Base product sold only with its mattress: every Shopify variant maps
   /// to the "with mattress" size, whatever its name says.
   mattressOnly    Boolean         @default(false)
+  /// Cutting-lists item shown on the product page (no FK: items are managed separately).
+  cuttingListItemId String?
 
   parent          Product?        @relation("ProductVariants", fields: [parentId], references: [id])
   variants        Product[]       @relation("ProductVariants")

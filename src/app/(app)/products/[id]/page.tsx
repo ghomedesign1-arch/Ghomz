@@ -43,6 +43,8 @@ import { CatalogueBreakdown } from "@/components/products/catalogue-breakdown";
 import { RecalcCostButton } from "@/components/products/recalc-cost-button";
 import { RemoveVariantsButton } from "@/components/products/remove-variants-button";
 import { SizesPanel } from "@/components/products/sizes-panel";
+import { ProductCuttingList } from "@/components/cutting-lists/product-cutting-list";
+import type { CuttingListFile } from "@/components/cutting-lists/product-files-section";
 import { getSizes } from "@/lib/product-sizes";
 import { SizeCatalogue, type SizeSheet } from "@/components/products/size-catalogue";
 import { resolveProductCost } from "@/lib/product-cost";
@@ -114,6 +116,54 @@ export default async function ProductDetailPage({ params }: PageProps) {
     canWrite(),
     isAdmin(),
   ]);
+
+  // Cutting list from the Sponge cutting lists section: the linked item, or
+  // (until one is chosen) an item with the same name. Variants use the base's.
+  const cuttingOwner = product.parentId
+    ? await prisma.product
+        .findUnique({ where: { id: product.parentId }, select: { id: true, name: true, cuttingListItemId: true } })
+        .catch(() => null)
+    : { id: product.id, name: product.name, cuttingListItemId: (product as { cuttingListItemId?: string | null }).cuttingListItemId ?? null };
+  const cutting = await (async () => {
+    if (!cuttingOwner) return null;
+    try {
+      const options = await prisma.cuttingListItem.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      });
+      let itemId = cuttingOwner.cuttingListItemId ?? null;
+      let autoMatched = false;
+      if (!itemId || !options.some((o) => o.id === itemId)) {
+        const key = cuttingOwner.name.trim().toLowerCase();
+        itemId = options.find((o) => o.name.trim().toLowerCase() === key)?.id ?? null;
+        autoMatched = Boolean(itemId);
+      }
+      const item = itemId
+        ? await prisma.cuttingListItem.findUnique({
+            where: { id: itemId },
+            include: {
+              files: {
+                include: {
+                  uploadedBy: { select: { name: true } },
+                  doneBy: { select: { name: true } },
+                },
+                orderBy: { createdAt: "desc" },
+              },
+            },
+          })
+        : null;
+      return {
+        productId: cuttingOwner.id,
+        options,
+        autoMatched,
+        item: item
+          ? { id: item.id, name: item.name, note: item.note, files: item.files as CuttingListFile[] }
+          : null,
+      };
+    } catch {
+      return null;
+    }
+  })();
 
   // Old colour variants vs. the new size variants (frame / mattress / with).
   const oldVariantCount = product.variants.filter((v) => !v.sizeRole).length;
@@ -366,6 +416,16 @@ export default async function ProductDetailPage({ params }: PageProps) {
           sheets={sizeSheets}
           mattressOnly={Boolean((product as { mattressOnly?: boolean }).mattressOnly)}
         />}
+
+      {cutting && (
+        <ProductCuttingList
+          productId={cutting.productId}
+          item={cutting.item}
+          autoMatched={cutting.autoMatched}
+          options={cutting.options}
+          writeAccess={writeAccess}
+        />
+      )}
 
       {!usesSizes && (<>
       <div className="grid gap-4 lg:grid-cols-3">
