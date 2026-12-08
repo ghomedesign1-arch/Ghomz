@@ -22,6 +22,17 @@ export type ProductListItem = {
    *  is false are showing a placeholder (0) because the live BOM walk
    *  was skipped to keep the list page from timing out on a cold DB. */
   cached?: boolean;
+  /** Base products with sizes: cost / price / margin per size, bed only and with mattress. */
+  sizeRows?: SizeLine[];
+};
+
+export type SizeLine = {
+  sizeCm: number;
+  withMattress: boolean;
+  unitCost: number;
+  retailPrice: number;
+  retailMarginPct: number;
+  cached: boolean;
 };
 
 const DEMO_PRODUCTS: ProductListItem[] = [
@@ -140,23 +151,61 @@ export async function getProducts(): Promise<{
         };
       }),
     );
-    // A base product with sizes has no BOM of its own: show the smallest
-    // size's bed (without mattress) cost and price instead.
-    const smallestFrame = new Map<string, { sizeCm: number; idx: number }>();
+    // A base product with sizes has no BOM of its own: show one line per
+    // size, bed only (FRAME) and with mattress (WITH_MATTRESS).
+    type Parts = { frame?: number; mattress?: number; with?: number };
+    const sizesByBase = new Map<string, Map<number, Parts>>();
     rows.forEach((r, idx) => {
-      if (r.sizeRole !== "FRAME" || !r.parentId || r.sizeCm == null) return;
-      const cur = smallestFrame.get(r.parentId);
-      if (!cur || r.sizeCm < cur.sizeCm) smallestFrame.set(r.parentId, { sizeCm: r.sizeCm, idx });
+      if (!r.sizeRole || !r.parentId || r.sizeCm == null) return;
+      const bySize = sizesByBase.get(r.parentId) ?? new Map<number, Parts>();
+      const parts = bySize.get(r.sizeCm) ?? {};
+      if (r.sizeRole === "FRAME") parts.frame = idx;
+      else if (r.sizeRole === "MATTRESS") parts.mattress = idx;
+      else if (r.sizeRole === "WITH_MATTRESS") parts.with = idx;
+      bySize.set(r.sizeCm, parts);
+      sizesByBase.set(r.parentId, bySize);
     });
-    for (const item of resolved) {
-      const f = smallestFrame.get(item.id);
-      if (!f) continue;
-      const frame = resolved[f.idx];
-      item.unitCost = frame.unitCost;
-      item.retailPrice = frame.retailPrice;
-      item.retailMarginPct = frame.retailMarginPct;
-      item.cached = frame.cached;
-    }
+    const line = (sizeCm: number, withMattress: boolean, unitCost: number, retailPrice: number, cached: boolean): SizeLine => ({
+      sizeCm,
+      withMattress,
+      unitCost,
+      retailPrice,
+      retailMarginPct: retailPrice > 0 ? ((retailPrice - unitCost) / retailPrice) * 100 : 0,
+      cached,
+    });
+    resolved.forEach((item, baseIdx) => {
+      const bySize = sizesByBase.get(item.id);
+      if (!bySize) return;
+      const mattressOnly = Boolean((rows[baseIdx] as { mattressOnly?: boolean }).mattressOnly);
+      const lines: SizeLine[] = [];
+      const sizesSorted = Array.from(bySize.keys()).sort((a, b) => a - b);
+      for (let i = 0; i < sizesSorted.length; i++) {
+        const sizeCm = sizesSorted[i];
+        const parts = bySize.get(sizeCm)!;
+        const frame = parts.frame != null ? resolved[parts.frame] : null;
+        const mattress = parts.mattress != null ? resolved[parts.mattress] : null;
+        const withRow = parts.with != null ? resolved[parts.with] : null;
+        if (frame && !mattressOnly) {
+          lines.push(line(sizeCm, false, frame.unitCost, frame.retailPrice, frame.cached !== false));
+        }
+        if (withRow) {
+          // Prefer the composition's cached cost; otherwise bed + mattress.
+          const sum = frame && mattress && frame.cached !== false && mattress.cached !== false
+            ? frame.unitCost + mattress.unitCost
+            : null;
+          const cost = withRow.cached !== false ? withRow.unitCost : sum;
+          lines.push(line(sizeCm, true, cost ?? 0, withRow.retailPrice, cost != null));
+        }
+      }
+      if (lines.length > 0) {
+        item.sizeRows = lines;
+        const first = lines[0];
+        item.unitCost = first.unitCost;
+        item.retailPrice = first.retailPrice;
+        item.retailMarginPct = first.retailMarginPct;
+        item.cached = first.cached;
+      }
+    });
     return { products: resolved, ready: true };
   } catch {
     return { products: DEMO_PRODUCTS, ready: false };

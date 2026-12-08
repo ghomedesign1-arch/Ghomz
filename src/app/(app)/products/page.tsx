@@ -274,13 +274,15 @@ export default async function ProductsPage() {
                         {p.widthCm} × {p.depthCm} × {p.heightCm} cm
                       </TableCell>
                       <TableCell className="hidden text-right tabular-nums text-muted-foreground md:table-cell">
-                        {p.cached === false ? "—" : formatLE(p.unitCost)}
+                        {p.sizeRows ? "" : p.cached === false ? "—" : formatLE(p.unitCost)}
                       </TableCell>
                       <TableCell className="text-right tabular-nums font-medium">
-                        {formatLE(p.retailPrice)}
+                        {p.sizeRows ? "" : formatLE(p.retailPrice)}
                       </TableCell>
                       <TableCell className="text-right">
-                        <MarginCell unitCost={p.unitCost} retailPrice={p.retailPrice} retailMarginPct={p.retailMarginPct} cached={p.cached} />
+                        {!p.sizeRows && (
+                          <MarginCell unitCost={p.unitCost} retailPrice={p.retailPrice} retailMarginPct={p.retailMarginPct} cached={p.cached} />
+                        )}
                       </TableCell>
                       <TableCell className="hidden text-right tabular-nums sm:table-cell">
                         {p.stockQty}
@@ -294,6 +296,41 @@ export default async function ProductsPage() {
                         )}
                       </TableCell>
                     </TableRow>
+
+                    {p.sizeRows?.map((l) => (
+                      <TableRow key={`${l.sizeCm}-${l.withMattress}`} className="text-sm">
+                        <TableCell className="py-2 pl-16">
+                          <Link href={`/products/${p.id}`} className="hover:underline">
+                            <span className="font-medium tabular-nums">{l.sizeCm} cm</span>
+                            <span className="text-muted-foreground">
+                              {" · "}
+                              {l.withMattress ? "with mattress" : "without mattress"}
+                            </span>
+                          </Link>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums md:hidden">
+                            Cost {l.cached ? formatLE(l.unitCost) : "—"}
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell" />
+                        <TableCell className="hidden md:table-cell" />
+                        <TableCell className="hidden py-2 text-right tabular-nums text-muted-foreground md:table-cell">
+                          {l.cached ? formatLE(l.unitCost) : "—"}
+                        </TableCell>
+                        <TableCell className="py-2 text-right tabular-nums font-medium">
+                          {formatLE(l.retailPrice)}
+                        </TableCell>
+                        <TableCell className="py-2 text-right">
+                          <MarginCell
+                            unitCost={l.unitCost}
+                            retailPrice={l.retailPrice}
+                            retailMarginPct={l.retailMarginPct}
+                            cached={l.cached}
+                          />
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell" />
+                        <TableCell />
+                      </TableRow>
+                    ))}
 
                     {/* Variants are hidden from the catalog list to keep it
                      *  clean — the "N variants" badge above links to the
