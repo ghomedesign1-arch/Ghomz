@@ -347,6 +347,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
           sizes={sizes}
           oldVariants={oldVariantCount}
           shopifyLinked={Boolean(product.shopifyProductId)}
+          mattressOnly={Boolean((product as { mattressOnly?: boolean }).mattressOnly)}
         />
       )}
 
@@ -360,7 +361,11 @@ export default async function ProductDetailPage({ params }: PageProps) {
         </Card>
       )}
 
-      {usesSizes && <SizeCatalogue name={product.name} sheets={sizeSheets} />}
+      {usesSizes && <SizeCatalogue
+          name={product.name}
+          sheets={sizeSheets}
+          mattressOnly={Boolean((product as { mattressOnly?: boolean }).mattressOnly)}
+        />}
 
       {!usesSizes && (<>
       <div className="grid gap-4 lg:grid-cols-3">

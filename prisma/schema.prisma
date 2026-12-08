@@ -335,6 +335,9 @@ model Product {
   shopifyProductId String?
   sizeCm          Int?
   sizeRole        String?         // FRAME | MATTRESS | WITH_MATTRESS
+  /// Base product sold only with its mattress: every Shopify variant maps
+  /// to the "with mattress" size, whatever its name says.
+  mattressOnly    Boolean         @default(false)
 
   parent          Product?        @relation("ProductVariants", fields: [parentId], references: [id])
   variants        Product[]       @relation("ProductVariants")

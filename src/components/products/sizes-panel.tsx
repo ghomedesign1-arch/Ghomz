@@ -42,11 +42,14 @@ export function SizesPanel({
   sizes,
   oldVariants,
   shopifyLinked,
+  mattressOnly = false,
 }: {
   productId: string;
   sizes: SizeRow[];
   oldVariants: number;
   shopifyLinked: boolean;
+  /** Sold only with its mattress: no bed-only cost / price columns. */
+  mattressOnly?: boolean;
 }) {
   const router = useRouter();
   const [newSize, setNewSize] = React.useState("");
@@ -78,6 +81,16 @@ export function SizesPanel({
     );
   }
 
+  function setMattressOnly(value: boolean) {
+    run(
+      "mattressOnly",
+      () => call(`/api/products/${productId}/sizes`, "PATCH", { mattressOnly: value }),
+      value
+        ? "Sold only with mattress — check the Shopify variants and save the links again"
+        : "Bed-only sales turned back on",
+    );
+  }
+
   function savePrice(variantId: string, value: string) {
     run(
       `price-${variantId}`,
@@ -96,6 +109,17 @@ export function SizesPanel({
             the BOM and price of its size — edit 120 once and all 120 colours change.
           </p>
         </div>
+
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={mattressOnly}
+            disabled={busy === "mattressOnly"}
+            onChange={(e) => setMattressOnly(e.target.checked)}
+            className="h-4 w-4"
+          />
+          Sold only with mattress (no bed-only option)
+        </label>
 
         {oldVariants > 0 && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
@@ -141,7 +165,15 @@ export function SizesPanel({
                         )}
                       </div>
                     </td>
-                    <td className="py-2 pr-3 text-right">{s.frame ? fmt(s.frame.cost) : "—"}</td>
+                    <td className="py-2 pr-3 text-right">
+                      {mattressOnly ? (
+                        <span className="text-xs text-muted-foreground">bed {s.frame ? fmt(s.frame.cost) : "—"}</span>
+                      ) : s.frame ? (
+                        fmt(s.frame.cost)
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td className="py-2 pr-3 text-right">
                       {s.withMattress ? fmt(s.withMattress.cost) : "—"}
                       {s.mattress && (
@@ -151,14 +183,15 @@ export function SizesPanel({
                       )}
                     </td>
                     <td className="py-2 pr-3">
-                      {s.frame && (
+                      {mattressOnly && <span className="text-xs text-muted-foreground">Not sold alone</span>}
+                      {!mattressOnly && s.frame && (
                         <PriceInput
                           value={s.frame.price}
                           busy={busy === `price-${s.frame.id}`}
                           onSave={(v) => savePrice(s.frame!.id, v)}
                         />
                       )}
-                      {s.frame && <Profit cost={s.frame.cost} price={s.frame.price} />}
+                      {!mattressOnly && s.frame && <Profit cost={s.frame.cost} price={s.frame.price} />}
                     </td>
                     <td className="py-2 pr-3">
                       {s.withMattress && (

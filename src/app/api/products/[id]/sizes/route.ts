@@ -27,7 +27,7 @@ export const POST = withApi(async (
   return NextResponse.json({ sizes: await getSizes(params.id) }, { status: 201 });
 });
 
-/** PATCH { variantId, retailPrice } — set the price of one size variant. */
+/** PATCH { variantId, retailPrice } — set one size price; { mattressOnly } — sold only with mattress. */
 export const PATCH = withApi(async (
   req: NextRequest,
   { params }: { params: { id: string } },
@@ -36,7 +36,15 @@ export const PATCH = withApi(async (
   const body = (await req.json().catch(() => ({}))) as {
     variantId?: unknown;
     retailPrice?: unknown;
+    mattressOnly?: unknown;
   };
+  if (typeof body.mattressOnly === "boolean") {
+    await prisma.product.update({
+      where: { id: params.id },
+      data: { mattressOnly: body.mattressOnly },
+    });
+    return NextResponse.json({ mattressOnly: body.mattressOnly });
+  }
   const price = Number(body.retailPrice);
   if (typeof body.variantId !== "string" || !Number.isFinite(price) || price < 0)
     throw new HttpError(422, "variantId and a price ≥ 0 are required");

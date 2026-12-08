@@ -17,13 +17,17 @@ export interface MatchRow {
 }
 
 export async function buildMatches(baseId: string, shopifyProductId: string) {
-  const [product, sizes] = await Promise.all([
+  const [product, sizes, baseRow] = await Promise.all([
     getShopifyProduct(shopifyProductId),
     getSizes(baseId),
+    prisma.product.findUnique({ where: { id: baseId }, select: { mattressOnly: true } }),
   ]);
+  const mattressOnly = baseRow?.mattressOnly ?? false;
   if (!product) throw new HttpError(404, "Shopify product not found");
   const rows: MatchRow[] = product.variants.map((v) => {
-    const { sizeCm, withMattress } = parseShopifyVariant(v);
+    const parsedV = parseShopifyVariant(v);
+    const sizeCm = parsedV.sizeCm;
+    const withMattress = mattressOnly ? true : parsedV.withMattress;
     const base = { shopifyVariantId: v.id, title: v.title, sku: v.sku, price: v.price, compareAtPrice: v.compareAtPrice };
     if (!v.sku) return { ...base, targetId: null, targetLabel: null, reason: "No SKU in Shopify" };
     if (sizeCm == null)

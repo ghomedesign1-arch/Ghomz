@@ -46,10 +46,19 @@ function combine(bed: Resolved, mattress: Resolved | null, price: number): Resol
 }
 
 /** Catalogue-style cost sheets for every size, bed only and with mattress. */
-export function SizeCatalogue({ name, sheets }: { name: string; sheets: SizeSheet[] }) {
+export function SizeCatalogue({
+  name,
+  sheets,
+  mattressOnly = false,
+}: {
+  name: string;
+  sheets: SizeSheet[];
+  /** Sold only with mattress: skip the "bed only" sheets. */
+  mattressOnly?: boolean;
+}) {
   const tabs = sheets.flatMap((s) => {
     if (!s.frame) return [];
-    return [
+    const all = [
       {
         key: `${s.sizeCm}-without`,
         label: `${s.sizeCm} · bed only`,
@@ -63,6 +72,7 @@ export function SizeCatalogue({ name, sheets }: { name: string; sheets: SizeShee
         dims: `${s.sizeCm} cm · with mattress`,
       },
     ];
+    return mattressOnly ? all.slice(1) : all;
   });
   if (tabs.length === 0) return null;
   return (
