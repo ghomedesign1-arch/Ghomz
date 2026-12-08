@@ -35,6 +35,10 @@ function combine(bed: Resolved, mattress: Resolved | null, price: number): Resol
       retailPrice: price,
       sponges: [...bed.product.sponges, ...mattress.product.sponges],
       fabrics: [...bed.product.fabrics, ...mattress.product.fabrics],
+      manufacturing: [
+        ...bed.product.manufacturing,
+        ...mattress.product.manufacturing.map((m) => ({ ...m, label: `${m.label} (mattress)` })),
+      ],
       compositions: [],
     },
     breakdown,

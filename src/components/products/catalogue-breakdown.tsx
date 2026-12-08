@@ -79,6 +79,13 @@ export function CatalogueBreakdown({
     };
   });
 
+  const manufacturingRows = (product.manufacturing ?? []).map((m, i) => ({
+    key: m.id ?? `m-${i}`,
+    kind: KIND_LABEL[m.kind] ?? m.kind,
+    label: m.label,
+    amount: m.amount,
+  }));
+
   const fabricRows = product.fabrics.map((pf) => ({
     key: pf.id,
     name: pf.fabric.name,
@@ -181,11 +188,28 @@ export function CatalogueBreakdown({
         </CatalogueTable>
       </div>
 
-      {/* ── Bottom row: additional + fiber + packaging + susta + total ── */}
+      {/* ── Manufacturing lines, named as in the BOM ─────────────── */}
+      {manufacturingRows.length > 0 && (
+        <div className="mt-4">
+          <CatalogueTable headers={["Manufacturing", "Kind", "Cost (EGP)"]}>
+            {manufacturingRows.map((r) => (
+              <tr key={r.key}>
+                <td className="py-1.5 px-2 sm:py-2 sm:px-3 font-medium">{r.label}</td>
+                <td className="py-1.5 px-2 sm:py-2 sm:px-3 text-muted-foreground">{r.kind}</td>
+                <td className="py-1.5 px-2 sm:py-2 sm:px-3 text-right tabular-nums font-semibold">
+                  {formatNumber(r.amount)}
+                </td>
+              </tr>
+            ))}
+          </CatalogueTable>
+        </div>
+      )}
+
+      {/* ── Bottom row: manufacturing + fiber + packaging + susta + total ── */}
       <div className="mt-4">
         <CatalogueTable
           headers={[
-            "Additional Costs (EGP)",
+            "Manufacturing (EGP)",
             "Compressed Fiber (EGP)",
             "Packaging (EGP)",
             "Susta Cost (EGP)",
@@ -369,6 +393,16 @@ function Bullet({ children }: { children: React.ReactNode }) {
     </span>
   );
 }
+
+const KIND_LABEL: Record<string, string> = {
+  LABOR: "Labor",
+  SEWING: "Sewing",
+  COMPRESSION: "Compression",
+  PACKAGING_LABOR: "Packaging labor",
+  TRANSPORT: "Transport",
+  FIXED_FEE: "Fixed fee",
+  OTHER: "Other",
+};
 
 function humanize(s: string) {
   return s
