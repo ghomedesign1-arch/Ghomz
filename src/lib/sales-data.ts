@@ -8,10 +8,11 @@ import {
   type ShopifyOrderSummary,
 } from "@/lib/shopify";
 import {
-  loadSkuProductMap,
-  orderSkus,
-  type SkuProduct,
-} from "@/lib/shopify-order-matching";
+  indexProducts,
+  resolveLine,
+  type MatchCandidate,
+} from "@/lib/product-name-match";
+import type { SkuProduct } from "@/lib/shopify-order-matching";
 
 /**
  * Sales figures for the dashboard: real Shopify orders joined to ERP product
@@ -39,6 +40,9 @@ export interface UnmatchedLine {
   title: string;
   variantTitle: string | null;
   quantity: number;
+  /** The product this line most likely is, for a human to confirm. */
+  guess?: MatchCandidate | null;
+  candidates?: MatchCandidate[];
 }
 
 export interface SoldProductRow {
@@ -65,6 +69,9 @@ export interface SalesSummary {
   margin: number;
   marginPct: number;
   matchedUnits: number;
+  /** How those matched units were resolved. */
+  matchedBySku: number;
+  matchedByName: number;
   /** Units whose cost is actually known (a positive saved cost or BOM total). */
   costedUnits: number;
   totalUnits: number;
@@ -141,7 +148,29 @@ export async function buildSalesSummary(
     return metaFor(o).status !== "CANCELLED";
   });
 
-  const bySku = await loadSkuProductMap(active.flatMap(orderSkus));
+  const catalog = await prisma.product.findMany({
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      cachedUnitCost: true,
+      aliasSkus: true,
+    },
+  });
+  const bySku = new Map<string, SkuProduct>();
+  const byId = new Map<string, SkuProduct>();
+  for (const p of catalog) {
+    const row: SkuProduct = {
+      id: p.id,
+      sku: p.sku,
+      name: p.name,
+      cachedUnitCost: p.cachedUnitCost,
+    };
+    byId.set(p.id, row);
+    bySku.set(p.sku, row);
+    for (const alias of p.aliasSkus) bySku.set(alias, row);
+  }
+  const nameIndex = indexProducts(catalog);
   const costCache: CostCache = new Map();
   const costByProduct = new Map<string, CostOutcome>();
 
@@ -151,6 +180,8 @@ export async function buildSalesSummary(
   let collected = 0;
   let cost = 0;
   let matchedUnits = 0;
+  let matchedBySku = 0;
+  let matchedByName = 0;
   let costedUnits = 0;
   let totalUnits = 0;
   const uncosted = { noBom: 0, budget: 0, error: 0 };
@@ -186,7 +217,14 @@ export async function buildSalesSummary(
 
     for (const li of lines) {
       totalUnits += li.quantity;
-      const product = li.sku ? bySku.get(li.sku) : undefined;
+      const resolution = resolveLine(
+        { sku: li.sku, title: li.title, variantTitle: li.variantTitle },
+        bySku,
+        nameIndex,
+      );
+      const product = resolution.product
+        ? byId.get(resolution.product.id)
+        : undefined;
       if (!product) {
         unmatched.push({
           orderName: order.name,
@@ -194,10 +232,14 @@ export async function buildSalesSummary(
           title: li.title,
           variantTitle: li.variantTitle,
           quantity: li.quantity,
+          guess: resolution.candidates[0] ?? null,
+          candidates: resolution.candidates,
         });
         continue;
       }
       matchedUnits += li.quantity;
+      if (resolution.via === "sku") matchedBySku += li.quantity;
+      else matchedByName += li.quantity;
 
       let unit = costByProduct.get(product.id);
       if (!unit) {
@@ -254,6 +296,8 @@ export async function buildSalesSummary(
     margin,
     marginPct: soldFor > 0 ? round2((margin / soldFor) * 100) : 0,
     matchedUnits,
+    matchedBySku,
+    matchedByName,
     costedUnits,
     totalUnits,
     unmatchedUnits: totalUnits - matchedUnits,

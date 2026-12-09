@@ -510,7 +510,9 @@ async function SalesSection({
                     .filter(Boolean)
                     .join(", ")})`
                 : ""}
-              .
+              .{" "}
+              {formatNumber(sales.matchedBySku)} of the matched units came from a SKU and{" "}
+              {formatNumber(sales.matchedByName)} from the product name.
             </p>
 
             <div className="grid gap-4 lg:grid-cols-3">
@@ -609,6 +611,11 @@ async function SalesSection({
                             <div className="truncate text-xs text-muted-foreground">
                               {u.sku ? `SKU ${u.sku}` : "no SKU"} · {u.orderName}
                             </div>
+                            {u.guess ? (
+                              <div className="truncate text-xs text-amber-600 dark:text-amber-400">
+                                looks like {u.guess.name} ({u.guess.sku})
+                              </div>
+                            ) : null}
                           </div>
                           <Badge variant="warning">×{u.quantity}</Badge>
                         </div>
