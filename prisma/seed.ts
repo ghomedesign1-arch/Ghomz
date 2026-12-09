@@ -3,7 +3,62 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
+/**
+ * Refuse to continue with a clear message instead of a stack trace.
+ */
+function fail(message: string): never {
+  console.error(`\n✖ ${message}\n`);
+  process.exit(1);
+}
+
+const KNOWN_DEFAULT_PASSWORDS = [
+  "changeme123",
+  "changeme",
+  "password",
+  "password123",
+  "admin",
+  "12345678",
+];
+
+/**
+ * A seeded account with a known password is an open door, especially in a
+ * public repo. Only a real password, supplied on purpose, may be used.
+ */
+function assertStrongPassword(value: string, name: string) {
+  if (value.length < 12) {
+    fail(`${name} must be at least 12 characters.`);
+  }
+  if (KNOWN_DEFAULT_PASSWORDS.includes(value.toLowerCase())) {
+    fail(`${name} is a known default password. Choose a different one.`);
+  }
+}
+
 async function main() {
+  // ─── Guards ───────────────────────────────────────────────────────────
+  // This script empties every table and re-creates the demo catalogue. It must
+  // never do that by accident against a real database, and it must never
+  // re-create an account with a known password on its own.
+  //
+  // Two deliberate acts are required:
+  //   SEED_ALLOW_RESET=1                        the database may be emptied
+  //   SEED_ADMIN_EMAIL + SEED_ADMIN_PASSWORD    that admin account is created
+  // Without the reset flag the script stops before touching anything. Without
+  // the account variables it seeds the catalogue and creates no account.
+  if (process.env.SEED_ALLOW_RESET !== "1") {
+    fail(
+      "Refusing to seed: this script deletes every row. Set SEED_ALLOW_RESET=1 to confirm you mean it.",
+    );
+  }
+  if (
+    (process.env.NODE_ENV === "production" ||
+      process.env.VERCEL_ENV === "production") &&
+    process.env.SEED_ALLOW_PRODUCTION !== "1"
+  ) {
+    fail(
+      "Refusing to seed a production database. If a fresh production database genuinely needs demo data, set SEED_ALLOW_PRODUCTION=1 as well, knowing every row will be replaced.",
+    );
+  }
+
   console.log("🌱 Seeding G-Homz database…");
 
   await prisma.bulkConsumption.deleteMany();
@@ -27,24 +82,54 @@ async function main() {
   await prisma.user.deleteMany();
 
   // ─── Users ────────────────────────────────────────────────────────────
-  const adminHash = await bcrypt.hash("changeme123", 10);
-  const managerHash = await bcrypt.hash("changeme123", 10);
-  await prisma.user.createMany({
-    data: [
-      {
-        email: "founder@g-homz.com",
-        name: "Ahmed Hassan",
-        role: "ADMIN",
-        passwordHash: adminHash,
-      },
-      {
-        email: "ops@g-homz.com",
-        name: "Mariam Saleh",
-        role: "MANAGER",
-        passwordHash: managerHash,
-      },
-    ],
-  });
+  // Accounts come only from explicit environment values. There is no built-in
+  // default email and no built-in default password anywhere in this script.
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  const managerEmail = process.env.SEED_MANAGER_EMAIL?.trim().toLowerCase();
+  const managerPassword = process.env.SEED_MANAGER_PASSWORD;
+
+  const users: {
+    email: string;
+    name: string;
+    role: "ADMIN" | "MANAGER";
+    passwordHash: string;
+  }[] = [];
+
+  if (adminEmail || adminPassword) {
+    if (!adminEmail || !adminPassword) {
+      fail("SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD must be set together.");
+    }
+    assertStrongPassword(adminPassword, "SEED_ADMIN_PASSWORD");
+    users.push({
+      email: adminEmail,
+      name: "Founder",
+      role: "ADMIN",
+      passwordHash: await bcrypt.hash(adminPassword, 10),
+    });
+  }
+
+  if (managerEmail || managerPassword) {
+    if (!managerEmail || !managerPassword) {
+      fail("SEED_MANAGER_EMAIL and SEED_MANAGER_PASSWORD must be set together.");
+    }
+    assertStrongPassword(managerPassword, "SEED_MANAGER_PASSWORD");
+    users.push({
+      email: managerEmail,
+      name: "Operations",
+      role: "MANAGER",
+      passwordHash: await bcrypt.hash(managerPassword, 10),
+    });
+  }
+
+  if (users.length > 0) {
+    await prisma.user.createMany({ data: users });
+    console.log(`   • Accounts created: ${users.map((u) => u.email).join(", ")}`);
+  } else {
+    console.log(
+      "   • No accounts created. Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to create one.",
+    );
+  }
 
   // ─── Suppliers ────────────────────────────────────────────────────────
   const cairoFoam = await prisma.supplier.create({
