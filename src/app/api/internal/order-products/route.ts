@@ -9,6 +9,7 @@ import { requireRole, withApi } from "@/lib/rbac";
 import {
   DEFAULT_ORDER_META,
   effectiveLineItems,
+  fetchRecentAndActiveOrders,
   fetchRecentOrders,
   getOrdersMeta,
   orderPayment,
@@ -72,13 +73,15 @@ interface ScannedOrder {
   lines: ScanLine[];
 }
 
-async function loadContext(days: number): Promise<{
+async function loadContext(days: number, includeActive = false): Promise<{
   orders: ShopifyOrderSummary[];
   meta: Map<number, ShopifyOrderMeta>;
   bySku: Map<string, MatchCandidate>;
   index: IndexedProduct[];
 }> {
-  const orders = await fetchRecentOrders(days);
+  const orders = includeActive
+    ? await fetchRecentAndActiveOrders(days)
+    : await fetchRecentOrders(days);
   const meta = await getOrdersMeta(orders.map((o) => o.id));
   const catalog = await prisma.product.findMany({
     select: { id: true, sku: true, name: true, aliasSkus: true },
@@ -206,7 +209,7 @@ export const GET = withApi(async (request: Request) => {
 
   if (Number.isFinite(moneyDays) && moneyDays > 0) {
     const days = Math.min(365, Math.max(1, Math.floor(moneyDays)));
-    const { orders, meta } = await loadContext(days);
+    const { orders, meta } = await loadContext(days, true);
     const rows = orders.map((order) => {
       const m = meta.get(order.id) ?? DEFAULT_ORDER_META;
       const payment = orderPayment(order, m);

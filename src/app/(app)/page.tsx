@@ -484,6 +484,28 @@ async function SalesSection({
               />
             </div>
 
+            <div className="grid gap-4 sm:grid-cols-2">
+              <KpiCard
+                index={4}
+                label="Collected"
+                value={formatLE(sales.collections.collected)}
+                icon={<Banknote className="h-5 w-5" />}
+                hint={`of ${formatLE(sales.collections.orderTotal)} owed on these orders, shipping included`}
+              />
+              <KpiCard
+                index={5}
+                label="Still to collect"
+                value={formatLE(sales.collections.outstanding)}
+                icon={<AlertTriangle className="h-5 w-5" />}
+                hint={
+                  sales.collections.owingOrders.length === 0
+                    ? "every order in this window is fully paid"
+                    : `on ${formatNumber(sales.collections.owingOrders.length)} orders, ${formatLE(sales.collections.productOutstanding)} of it for the products themselves`
+                }
+                highlight={sales.collections.outstanding > 0 ? "amber" : "green"}
+              />
+            </div>
+
             <p className="text-xs text-muted-foreground">
               <span className="font-medium text-foreground">How these numbers are made:</span>{" "}
               orders and money come from Shopify, with the ERP&apos;s own line edits and order
@@ -526,6 +548,86 @@ async function SalesSection({
                 </>
               ) : null}
             </p>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Orders still owing</CardTitle>
+                <CardDescription>
+                  Money not yet collected on the orders in this window. Shopify does not see most of
+                  these payments, so what counts as collected is the payment recorded on each order
+                  in the ERP.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="px-0">
+                {sales.collections.owingOrders.length === 0 ? (
+                  <p className="px-6 pb-4 text-sm text-muted-foreground">
+                    Nothing outstanding in this window.
+                  </p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Order</TableHead>
+                        <TableHead className="hidden sm:table-cell">Date</TableHead>
+                        <TableHead>Payment</TableHead>
+                        <TableHead className="text-right">Total</TableHead>
+                        <TableHead className="hidden text-right sm:table-cell">Paid</TableHead>
+                        <TableHead className="text-right">Owing</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {sales.collections.owingOrders.slice(0, 12).map((o) => (
+                        <TableRow key={o.orderName}>
+                          <TableCell className="font-medium">{o.orderName}</TableCell>
+                          <TableCell className="hidden text-muted-foreground sm:table-cell">
+                            {new Date(o.createdAt).toLocaleDateString("en-GB", {
+                              day: "2-digit",
+                              month: "short",
+                            })}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="secondary">
+                              {o.paymentMode === "DEPOSIT"
+                                ? "deposit taken"
+                                : o.paymentMode === "UNPAID"
+                                  ? "unpaid"
+                                  : o.paymentMode === "FULL"
+                                    ? "paid"
+                                    : "no payment recorded"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatLE(o.orderTotal)}
+                          </TableCell>
+                          <TableCell className="hidden text-right tabular-nums text-muted-foreground sm:table-cell">
+                            {formatLE(o.paid)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums font-semibold">
+                            {formatLE(o.outstanding)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+                {sales.collections.owingOrders.length > 12 && (
+                  <p className="px-6 pt-3 text-xs text-muted-foreground">
+                    Showing the 12 largest of{" "}
+                    {formatNumber(sales.collections.owingOrders.length)} orders that still owe money.
+                  </p>
+                )}
+                {sales.collections.noPaymentRecord.count > 0 && (
+                  <p className="px-6 pt-3 text-xs text-muted-foreground">
+                    {formatNumber(sales.collections.noPaymentRecord.count)}{" "}
+                    {sales.collections.noPaymentRecord.count === 1 ? "order has" : "orders have"} no
+                    payment recorded at all, worth{" "}
+                    {formatLE(sales.collections.noPaymentRecord.amount)}. Nobody marked them paid or
+                    deposited and Shopify saw no payment either, so they are counted as unpaid here.
+                    If the money came in cash, recording it on the order will move it to collected.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
 
             <div className="grid gap-4 lg:grid-cols-3">
               <Card className="lg:col-span-2">

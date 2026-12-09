@@ -60,6 +60,50 @@ export interface SoldProductRow {
   costReason?: "no-bom" | "budget" | "error";
 }
 
+/** One order that still owes money, as the collections table shows it. */
+export interface OwingOrder {
+  orderName: string;
+  createdAt: string;
+  /** What the customer owes for the whole order, shipping and tax included. */
+  orderTotal: number;
+  paid: number;
+  outstanding: number;
+  /** How the ERP records this order's payment: FULL, DEPOSIT, UNPAID or AUTO. */
+  paymentMode: string;
+  erpStatus: string;
+  /** Shopify's own financial status, which is often still "pending" here. */
+  shopifyStatus: string | null;
+}
+
+/**
+ * Money in and money owed, kept apart from the sale itself. `soldFor` is what
+ * was sold; these are what has been collected against it and what has not.
+ */
+export interface CollectionsSummary {
+  /** What customers owe for these orders: product + shipping + tax. */
+  orderTotal: number;
+  /** The part of orderTotal that is not product money (shipping, tax). */
+  shippingTax: number;
+  /** Money recorded as received against these orders. */
+  collected: number;
+  /** Money still owed on them. */
+  outstanding: number;
+  /** The product-money share of each, so the two add up to soldFor. */
+  productCollected: number;
+  productOutstanding: number;
+  owingOrders: OwingOrder[];
+  /**
+   * Orders nobody has marked paid or deposited, and where Shopify recorded no
+   * payment either. The money may or may not have arrived; the system does not
+   * know, so these are named rather than assumed either way.
+   */
+  noPaymentRecord: { count: number; amount: number };
+  /** Deposits taken on part-paid orders, and what those orders still owe. */
+  deposits: { count: number; collected: number; outstanding: number };
+  /** Orders Shopify itself still shows as unpaid (it rarely sees these payments). */
+  shopifyStillUnpaid: number;
+}
+
 export interface SalesSummary {
   windowDays: number;
   orderCount: number;
@@ -67,6 +111,7 @@ export interface SalesSummary {
   soldFor: number;
   /** Money the ERP/Shopify say has been collected, including shipping and tax. */
   collected: number;
+  collections: CollectionsSummary;
   cost: number;
   /** Revenue and cost of the lines that actually have a cost. Margin uses these. */
   marginSoldFor: number;
@@ -248,6 +293,17 @@ export async function buildSalesSummary(
   const unmatched: UnmatchedLine[] = [];
   let soldFor = 0;
   let collected = 0;
+  let collOrderTotal = 0;
+  let collShippingTax = 0;
+  let collProductCollected = 0;
+  let collOutstanding = 0;
+  let noPayCount = 0;
+  let noPayAmount = 0;
+  let depositCount = 0;
+  let depositCollected = 0;
+  let depositOutstanding = 0;
+  let shopifyStillUnpaid = 0;
+  const owingOrders: OwingOrder[] = [];
   let cost = 0;
   let matchedUnits = 0;
   let matchedBySku = 0;
@@ -283,8 +339,41 @@ export async function buildSalesSummary(
       (hasOverrides ? gross : shopifySubtotal) - erpDiscount,
     );
 
+    const payment = orderPayment(order, meta);
     soldFor += orderSoldFor;
-    collected += orderPayment(order, meta).paid;
+    collected += payment.paid;
+
+    // Collections: the same order, read for money received rather than money
+    // sold. The product share is what the sale counted; the rest is shipping
+    // and tax, which the customer pays but the margin never sees.
+    const shippingTax = Math.max(0, payment.total - orderSoldFor);
+    const productCollected = Math.min(payment.paid, orderSoldFor);
+    collOrderTotal += payment.total;
+    collShippingTax += shippingTax;
+    collProductCollected += productCollected;
+    collOutstanding += payment.remaining;
+    if (payment.remaining > 0.009) {
+      owingOrders.push({
+        orderName: order.name,
+        createdAt: order.created_at,
+        orderTotal: round2(payment.total),
+        paid: round2(payment.paid),
+        outstanding: round2(payment.remaining),
+        paymentMode: meta.paymentMode,
+        erpStatus: meta.status,
+        shopifyStatus: order.financial_status,
+      });
+    }
+    if (meta.paymentMode === "AUTO" && payment.paid <= 0.009) {
+      noPayCount += 1;
+      noPayAmount += payment.total;
+    }
+    if (meta.paymentMode === "DEPOSIT") {
+      depositCount += 1;
+      depositCollected += payment.paid;
+      depositOutstanding += payment.remaining;
+    }
+    if (Number(order.total_outstanding ?? 0) > 0.009) shopifyStillUnpaid += 1;
     // Spread the order-level discount over the lines in proportion to price so
     // the per-product rows add up to the order total.
     const factor = gross > 0 ? orderSoldFor / gross : 0;
@@ -380,6 +469,22 @@ export async function buildSalesSummary(
     orderCount: active.length,
     soldFor: round2(soldFor),
     collected: round2(collected),
+    collections: {
+      orderTotal: round2(collOrderTotal),
+      shippingTax: round2(collShippingTax),
+      collected: round2(collected),
+      outstanding: round2(collOutstanding),
+      productCollected: round2(collProductCollected),
+      productOutstanding: round2(soldFor - collProductCollected),
+      owingOrders: owingOrders.sort((a, b) => b.outstanding - a.outstanding),
+      noPaymentRecord: { count: noPayCount, amount: round2(noPayAmount) },
+      deposits: {
+        count: depositCount,
+        collected: round2(depositCollected),
+        outstanding: round2(depositOutstanding),
+      },
+      shopifyStillUnpaid,
+    },
     cost: round2(cost),
     margin,
     marginSoldFor: round2(marginSoldFor),
