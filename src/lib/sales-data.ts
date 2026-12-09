@@ -65,8 +65,12 @@ export interface SalesSummary {
   margin: number;
   marginPct: number;
   matchedUnits: number;
+  /** Units whose cost is actually known (a positive saved cost or BOM total). */
+  costedUnits: number;
   totalUnits: number;
   unmatchedUnits: number;
+  /** Why matched units still have no cost, counted in units. */
+  uncosted: { noBom: number; budget: number; error: number };
   unmatched: UnmatchedLine[];
   products: SoldProductRow[];
   currency: string | null;
@@ -86,27 +90,41 @@ function num(...candidates: (string | number | null | undefined)[]): number {
 /** Unit cost from the saved BOM cost, or a live resolve when it was never costed. */
 type CostCache = NonNullable<Parameters<typeof resolveProductCost>[2]>;
 
+type CostOutcome = {
+  cost: number;
+  known: boolean;
+  /** Why a cost is unknown: no BOM rows, the time budget ran out, or a failure. */
+  reason?: "no-bom" | "budget" | "error";
+};
+
 async function unitCostOf(
   product: SkuProduct,
   cache: CostCache,
   deadline = Number.POSITIVE_INFINITY,
-): Promise<{ cost: number; known: boolean }> {
-  if (product.cachedUnitCost !== null && product.cachedUnitCost !== undefined) {
-    return { cost: product.cachedUnitCost, known: true };
+): Promise<CostOutcome> {
+  // A saved cost of zero is not a real cost: it means the product was never
+  // costed. Only a positive number counts as known.
+  const cached = product.cachedUnitCost;
+  if (cached !== null && cached !== undefined && Number(cached) > 0) {
+    return { cost: Number(cached), known: true };
   }
   // A live BOM walk costs several queries per product. Past the deadline we
   // stop resolving and report the cost as unknown, so one render can never walk
   // the whole catalog and leave the page hanging.
-  if (Date.now() >= deadline) return { cost: 0, known: false };
+  if (Date.now() >= deadline) return { cost: 0, known: false, reason: "budget" };
   try {
     const { breakdown } = await resolveProductCost(
       product.id,
       new Set<string>(),
       cache,
     );
-    return { cost: breakdown.totalCost, known: true };
+    const total = Number(breakdown.totalCost ?? 0);
+    if (!Number.isFinite(total) || total <= 0) {
+      return { cost: 0, known: false, reason: "no-bom" };
+    }
+    return { cost: total, known: true };
   } catch {
-    return { cost: 0, known: false };
+    return { cost: 0, known: false, reason: "error" };
   }
 }
 
@@ -125,7 +143,7 @@ export async function buildSalesSummary(
 
   const bySku = await loadSkuProductMap(active.flatMap(orderSkus));
   const costCache: CostCache = new Map();
-  const costByProduct = new Map<string, { cost: number; known: boolean }>();
+  const costByProduct = new Map<string, CostOutcome>();
 
   const rows = new Map<string, SoldProductRow>();
   const unmatched: UnmatchedLine[] = [];
@@ -133,7 +151,9 @@ export async function buildSalesSummary(
   let collected = 0;
   let cost = 0;
   let matchedUnits = 0;
+  let costedUnits = 0;
   let totalUnits = 0;
+  const uncosted = { noBom: 0, budget: 0, error: 0 };
   let currency: string | null = null;
 
   for (const order of active) {
@@ -184,6 +204,15 @@ export async function buildSalesSummary(
         unit = await unitCostOf(product, costCache, deadline);
         costByProduct.set(product.id, unit);
       }
+      if (unit.known) {
+        costedUnits += li.quantity;
+      } else if (unit.reason === "budget") {
+        uncosted.budget += li.quantity;
+      } else if (unit.reason === "no-bom") {
+        uncosted.noBom += li.quantity;
+      } else {
+        uncosted.error += li.quantity;
+      }
 
       const row =
         rows.get(product.id) ??
@@ -225,8 +254,10 @@ export async function buildSalesSummary(
     margin,
     marginPct: soldFor > 0 ? round2((margin / soldFor) * 100) : 0,
     matchedUnits,
+    costedUnits,
     totalUnits,
     unmatchedUnits: totalUnits - matchedUnits,
+    uncosted,
     unmatched,
     products: Array.from(rows.values()).sort((a, b) => b.soldFor - a.soldFor),
     currency,

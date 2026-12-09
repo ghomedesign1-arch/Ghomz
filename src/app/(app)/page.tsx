@@ -393,6 +393,21 @@ async function SalesSection({
   windowQuery: (d: number) => string;
 }) {
   const { sales, salesError } = await promise;
+  const coverage =
+    sales && sales.totalUnits > 0 ? sales.costedUnits / sales.totalUnits : 0;
+  // A margin built on a handful of costed units is not a margin. Below half the
+  // units having a real cost, the tile says so instead of printing a number.
+  const marginShown = !!sales && sales.costedUnits > 0 && coverage >= 0.5;
+  const unmatchedBySku = new Map<string, { label: string; quantity: number }>();
+  for (const u of sales?.unmatched ?? []) {
+    const key = u.sku ?? "__no_sku__";
+    const cur = unmatchedBySku.get(key) ?? { label: u.sku ?? "no SKU", quantity: 0 };
+    cur.quantity += u.quantity;
+    unmatchedBySku.set(key, cur);
+  }
+  const topUnmatched = Array.from(unmatchedBySku.values())
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, 5);
   return (
     <>
       <section className="space-y-3">
@@ -444,16 +459,26 @@ async function SalesSection({
                 label="BOM cost"
                 value={formatLE(sales.cost)}
                 icon={<Layers className="h-5 w-5" />}
-                hint={`${formatNumber(sales.matchedUnits)} of ${formatNumber(sales.totalUnits)} units costed`}
+                hint={`Cost known for ${formatNumber(sales.costedUnits)} of ${formatNumber(sales.totalUnits)} units`}
               />
               <KpiCard
                 index={3}
                 label="Estimated margin"
-                value={pct(sales.marginPct)}
+                value={marginShown ? pct(sales.marginPct) : "—"}
                 icon={<TrendingUp className="h-5 w-5" />}
-                hint={`${formatLE(sales.margin)} · before shipping, fees and tax`}
+                hint={
+                  marginShown
+                    ? `${formatLE(sales.margin)} · before shipping, fees and tax`
+                    : `Not shown: cost is known for only ${formatNumber(sales.costedUnits)} of ${formatNumber(sales.totalUnits)} units`
+                }
                 highlight={
-                  sales.marginPct >= 25 ? "green" : sales.marginPct >= 15 ? "amber" : "red"
+                  marginShown
+                    ? sales.marginPct >= 25
+                      ? "green"
+                      : sales.marginPct >= 15
+                        ? "amber"
+                        : "red"
+                    : undefined
                 }
               />
             </div>
@@ -465,8 +490,20 @@ async function SalesSection({
               today&apos;s material and labour cost, not the cost on the day of the sale, and it
               excludes shipping, payment fees and Shopify fees. Margin is an estimate:{" "}
               {sales.unmatchedUnits > 0
-                ? `${formatNumber(sales.unmatchedUnits)} of ${formatNumber(sales.totalUnits)} units on these orders match no ERP product and carry no cost.`
-                : "every unit on these orders matched an ERP product."}
+                ? `${formatNumber(sales.unmatchedUnits)} of ${formatNumber(sales.totalUnits)} units match no ERP product and carry no cost. `
+                : "Every unit on these orders matched an ERP product. "}
+              Of the matched units, {formatNumber(sales.costedUnits)} have a real cost and{" "}
+              {formatNumber(sales.matchedUnits - sales.costedUnits)} do not
+              {sales.uncosted.noBom > 0
+                ? ` (${formatNumber(sales.uncosted.noBom)} with no BOM rows`
+                : " ("}
+              {sales.uncosted.budget > 0
+                ? `, ${formatNumber(sales.uncosted.budget)} skipped to keep the page fast`
+                : ""}
+              {sales.uncosted.error > 0
+                ? `, ${formatNumber(sales.uncosted.error)} that failed to resolve`
+                : ""}
+              ).
             </p>
 
             <div className="grid gap-4 lg:grid-cols-3">
@@ -529,11 +566,25 @@ async function SalesSection({
                     Not matched to a product
                   </CardTitle>
                   <CardDescription>
-                    Lines with a SKU the ERP does not know. Their revenue is counted; their
-                    cost is not.
+                    Lines whose SKU is missing or unknown to the ERP. Their revenue is counted;
+                    their cost is not.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2">
+                  {topUnmatched.length > 0 && (
+                    <div className="rounded-xl border border-dashed p-2.5">
+                      <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Most units without a match
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {topUnmatched.map((s) => (
+                          <Badge key={s.label} variant="warning">
+                            {s.label} ×{s.quantity}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {sales.unmatched.length === 0 ? (
                     <div className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
                       <PackageCheck className="h-4 w-4" />
