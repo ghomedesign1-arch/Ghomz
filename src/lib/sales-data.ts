@@ -132,7 +132,7 @@ export async function buildSalesSummary(
   orders: ShopifyOrderSummary[],
   metaFor: (order: ShopifyOrderSummary) => ShopifyOrderMeta,
   windowDays: number,
-  budgetMs = 3000,
+  budgetMs = 15000,
 ): Promise<SalesSummary> {
   const deadline = Date.now() + budgetMs;
   const active = orders.filter((o) => {

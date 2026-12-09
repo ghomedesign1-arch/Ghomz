@@ -492,18 +492,25 @@ async function SalesSection({
               {sales.unmatchedUnits > 0
                 ? `${formatNumber(sales.unmatchedUnits)} of ${formatNumber(sales.totalUnits)} units match no ERP product and carry no cost. `
                 : "Every unit on these orders matched an ERP product. "}
-              Of the matched units, {formatNumber(sales.costedUnits)} have a real cost and{" "}
+              Of the matched units, {formatNumber(sales.costedUnits)}{" "}
+              {sales.costedUnits === 1 ? "has" : "have"} a real cost and{" "}
               {formatNumber(sales.matchedUnits - sales.costedUnits)} do not
-              {sales.uncosted.noBom > 0
-                ? ` (${formatNumber(sales.uncosted.noBom)} with no BOM rows`
-                : " ("}
-              {sales.uncosted.budget > 0
-                ? `, ${formatNumber(sales.uncosted.budget)} skipped to keep the page fast`
+              {sales.uncosted.noBom + sales.uncosted.budget + sales.uncosted.error > 0
+                ? ` (${[
+                    sales.uncosted.noBom > 0
+                      ? `${formatNumber(sales.uncosted.noBom)} with no BOM rows`
+                      : null,
+                    sales.uncosted.budget > 0
+                      ? `${formatNumber(sales.uncosted.budget)} skipped to keep the page fast`
+                      : null,
+                    sales.uncosted.error > 0
+                      ? `${formatNumber(sales.uncosted.error)} that failed to resolve`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")})`
                 : ""}
-              {sales.uncosted.error > 0
-                ? `, ${formatNumber(sales.uncosted.error)} that failed to resolve`
-                : ""}
-              ).
+              .
             </p>
 
             <div className="grid gap-4 lg:grid-cols-3">
