@@ -14,7 +14,7 @@ interface LoginFormProps {
 
 export function LoginForm({ next, initialError }: LoginFormProps) {
   const router = useRouter();
-  const [email, setEmail] = useState("founder@g-homz.com");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(initialError ?? "");
   const [submitting, setSubmitting] = useState(false);
