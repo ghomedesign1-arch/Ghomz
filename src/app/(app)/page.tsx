@@ -97,29 +97,9 @@ export default async function DashboardHome({
   ]);
 
   // ── Sales: real Shopify orders joined to ERP BOM cost ─────────────────────
-  // Orders are read live; nothing is stored. If Shopify is unreachable the rest
-  // of the dashboard still renders and the money tiles say why they are empty.
-  let sales: SalesSummary | null = null;
-  let salesError: string | null = null;
-  try {
-    const connection = await getShopifyToken();
-    if (!connection) {
-      salesError = "Shopify is not connected, so there are no order figures yet.";
-    } else {
-      const orders = await fetchRecentAndActiveOrders(days);
-      const meta = await getOrdersMeta(orders.map((o) => o.id));
-      sales = await buildSalesSummary(
-        orders,
-        (o) => meta.get(o.id) ?? DEFAULT_ORDER_META,
-        days,
-      );
-    }
-  } catch (err) {
-    salesError =
-      err instanceof Error
-        ? `Orders could not be read from Shopify: ${err.message}`
-        : "Orders could not be read from Shopify.";
-  }
+  // Started here, awaited inside its own Suspense boundary below, so a slow
+  // Shopify call or a long BOM walk can never hold up the rest of the page.
+  const salesPromise = loadSales(days);
 
   const windowQuery = (d: number) => {
     const params = new URLSearchParams();
@@ -154,186 +134,9 @@ export default async function DashboardHome({
       />
 
       {/* ── Money, from Shopify orders ─────────────────────────────────────── */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-lg font-semibold tracking-tight">Sales</h2>
-            <p className="text-sm text-muted-foreground">
-              Shopify orders from the last {days} days, cancelled and refunded excluded, joined
-              to the BOM cost of each product.
-            </p>
-          </div>
-          <div className="flex items-center gap-1 rounded-md border border-input p-1 text-xs">
-            {SALES_WINDOWS.map((d) => (
-              <Link
-                key={d}
-                href={windowQuery(d)}
-                className={cn(
-                  "rounded px-2 py-1 font-medium",
-                  d === days
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-secondary",
-                )}
-              >
-                {d}d
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        {sales ? (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <KpiCard
-                index={0}
-                label="Orders"
-                value={formatNumber(sales.orderCount)}
-                icon={<ShoppingBag className="h-5 w-5" />}
-                hint={`${formatNumber(sales.totalUnits)} units · last ${sales.windowDays} days`}
-              />
-              <KpiCard
-                index={1}
-                label="Sold for"
-                value={formatLE(sales.soldFor)}
-                icon={<Banknote className="h-5 w-5" />}
-                hint={`Items after discounts · ${formatLE(sales.collected)} collected`}
-              />
-              <KpiCard
-                index={2}
-                label="BOM cost"
-                value={formatLE(sales.cost)}
-                icon={<Layers className="h-5 w-5" />}
-                hint={`${formatNumber(sales.matchedUnits)} of ${formatNumber(sales.totalUnits)} units costed`}
-              />
-              <KpiCard
-                index={3}
-                label="Estimated margin"
-                value={pct(sales.marginPct)}
-                icon={<TrendingUp className="h-5 w-5" />}
-                hint={`${formatLE(sales.margin)} · before shipping, fees and tax`}
-                highlight={
-                  sales.marginPct >= 25 ? "green" : sales.marginPct >= 15 ? "amber" : "red"
-                }
-              />
-            </div>
-
-            <p className="text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">How these numbers are made:</span>{" "}
-              orders and money come from Shopify, with the ERP&apos;s own line edits and order
-              discount applied. Cost is each product&apos;s current BOM cost × quantity, so it is
-              today&apos;s material and labour cost, not the cost on the day of the sale, and it
-              excludes shipping, payment fees and Shopify fees. Margin is an estimate:{" "}
-              {sales.unmatchedUnits > 0
-                ? `${formatNumber(sales.unmatchedUnits)} of ${formatNumber(sales.totalUnits)} units on these orders match no ERP product and carry no cost.`
-                : "every unit on these orders matched an ERP product."}
-            </p>
-
-            <div className="grid gap-4 lg:grid-cols-3">
-              <Card className="lg:col-span-2">
-                <CardHeader>
-                  <CardTitle>Products sold</CardTitle>
-                  <CardDescription>
-                    Top products in this window, with their BOM cost and margin.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="px-0">
-                  {sales.products.length === 0 ? (
-                    <p className="px-6 pb-4 text-sm text-muted-foreground">
-                      No order lines in this window matched an ERP product.
-                    </p>
-                  ) : (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Product</TableHead>
-                          <TableHead className="text-right">Units</TableHead>
-                          <TableHead className="text-right">Sold for</TableHead>
-                          <TableHead className="hidden text-right sm:table-cell">Cost</TableHead>
-                          <TableHead className="text-right">Margin</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {sales.products.slice(0, 8).map((p) => (
-                          <TableRow key={p.productId}>
-                            <TableCell>
-                              <div className="font-medium">{p.name}</div>
-                              <div className="text-xs text-muted-foreground">{p.sku}</div>
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">
-                              {formatNumber(p.units)}
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">
-                              {formatLE(p.soldFor)}
-                            </TableCell>
-                            <TableCell className="hidden text-right tabular-nums text-muted-foreground sm:table-cell">
-                              {p.costKnown ? formatLE(p.cost) : "no BOM cost"}
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <span className="tabular-nums font-semibold">
-                                {p.costKnown ? pct(p.marginPct) : "—"}
-                              </span>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 text-amber-500" />
-                    Not matched to a product
-                  </CardTitle>
-                  <CardDescription>
-                    Lines with a SKU the ERP does not know. Their revenue is counted; their
-                    cost is not.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  {sales.unmatched.length === 0 ? (
-                    <div className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                      <PackageCheck className="h-4 w-4" />
-                      Every line on these orders matched a product.
-                    </div>
-                  ) : (
-                    <>
-                      {sales.unmatched.slice(0, 8).map((u, i) => (
-                        <div
-                          key={`${u.orderName}-${u.sku ?? u.title}-${i}`}
-                          className="flex items-start justify-between gap-2 rounded-xl border p-2.5 text-sm"
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate font-medium">{u.title}</div>
-                            <div className="truncate text-xs text-muted-foreground">
-                              {u.sku ? `SKU ${u.sku}` : "no SKU"} · {u.orderName}
-                            </div>
-                          </div>
-                          <Badge variant="warning">×{u.quantity}</Badge>
-                        </div>
-                      ))}
-                      {sales.unmatched.length > 8 && (
-                        <p className="text-xs text-muted-foreground">
-                          +{sales.unmatched.length - 8} more unmatched line
-                          {sales.unmatched.length - 8 === 1 ? "" : "s"}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-          </>
-        ) : (
-          <Card>
-            <CardContent className="px-6 py-6 text-sm text-muted-foreground">
-              {salesError ?? "No order figures available."}
-            </CardContent>
-          </Card>
-        )}
-      </section>
+      <Suspense fallback={<SalesFallback />}>
+        <SalesSection promise={salesPromise} days={days} windowQuery={windowQuery} />
+      </Suspense>
 
       <Separator />
 
@@ -543,5 +346,257 @@ function Legend({ dot, label }: { dot: string; label: string }) {
       />
       {label}
     </div>
+  );
+}
+
+type SalesResult = {
+  sales: SalesSummary | null;
+  salesError: string | null;
+};
+
+/** Shopify orders joined to BOM cost. Never throws: the tiles explain a failure. */
+async function loadSales(days: number): Promise<SalesResult> {
+  try {
+    const connection = await getShopifyToken();
+    if (!connection) {
+      return {
+        sales: null,
+        salesError: "Shopify is not connected, so there are no order figures yet.",
+      };
+    }
+    const orders = await fetchRecentAndActiveOrders(days);
+    const meta = await getOrdersMeta(orders.map((o) => o.id));
+    const sales = await buildSalesSummary(
+      orders,
+      (o) => meta.get(o.id) ?? DEFAULT_ORDER_META,
+      days,
+    );
+    return { sales, salesError: null };
+  } catch (err) {
+    return {
+      sales: null,
+      salesError:
+        err instanceof Error
+          ? `Orders could not be read from Shopify: ${err.message}`
+          : "Orders could not be read from Shopify.",
+    };
+  }
+}
+
+async function SalesSection({
+  promise,
+  days,
+  windowQuery,
+}: {
+  promise: Promise<SalesResult>;
+  days: number;
+  windowQuery: (d: number) => string;
+}) {
+  const { sales, salesError } = await promise;
+  return (
+    <>
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-semibold tracking-tight">Sales</h2>
+            <p className="text-sm text-muted-foreground">
+              Shopify orders from the last {days} days, cancelled and refunded excluded, joined
+              to the BOM cost of each product.
+            </p>
+          </div>
+          <div className="flex items-center gap-1 rounded-md border border-input p-1 text-xs">
+            {SALES_WINDOWS.map((d) => (
+              <Link
+                key={d}
+                href={windowQuery(d)}
+                className={cn(
+                  "rounded px-2 py-1 font-medium",
+                  d === days
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:bg-secondary",
+                )}
+              >
+                {d}d
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {sales ? (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <KpiCard
+                index={0}
+                label="Orders"
+                value={formatNumber(sales.orderCount)}
+                icon={<ShoppingBag className="h-5 w-5" />}
+                hint={`${formatNumber(sales.totalUnits)} units · last ${sales.windowDays} days`}
+              />
+              <KpiCard
+                index={1}
+                label="Sold for"
+                value={formatLE(sales.soldFor)}
+                icon={<Banknote className="h-5 w-5" />}
+                hint={`Items after discounts · ${formatLE(sales.collected)} collected`}
+              />
+              <KpiCard
+                index={2}
+                label="BOM cost"
+                value={formatLE(sales.cost)}
+                icon={<Layers className="h-5 w-5" />}
+                hint={`${formatNumber(sales.matchedUnits)} of ${formatNumber(sales.totalUnits)} units costed`}
+              />
+              <KpiCard
+                index={3}
+                label="Estimated margin"
+                value={pct(sales.marginPct)}
+                icon={<TrendingUp className="h-5 w-5" />}
+                hint={`${formatLE(sales.margin)} · before shipping, fees and tax`}
+                highlight={
+                  sales.marginPct >= 25 ? "green" : sales.marginPct >= 15 ? "amber" : "red"
+                }
+              />
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">How these numbers are made:</span>{" "}
+              orders and money come from Shopify, with the ERP&apos;s own line edits and order
+              discount applied. Cost is each product&apos;s current BOM cost × quantity, so it is
+              today&apos;s material and labour cost, not the cost on the day of the sale, and it
+              excludes shipping, payment fees and Shopify fees. Margin is an estimate:{" "}
+              {sales.unmatchedUnits > 0
+                ? `${formatNumber(sales.unmatchedUnits)} of ${formatNumber(sales.totalUnits)} units on these orders match no ERP product and carry no cost.`
+                : "every unit on these orders matched an ERP product."}
+            </p>
+
+            <div className="grid gap-4 lg:grid-cols-3">
+              <Card className="lg:col-span-2">
+                <CardHeader>
+                  <CardTitle>Products sold</CardTitle>
+                  <CardDescription>
+                    Top products in this window, with their BOM cost and margin.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="px-0">
+                  {sales.products.length === 0 ? (
+                    <p className="px-6 pb-4 text-sm text-muted-foreground">
+                      No order lines in this window matched an ERP product.
+                    </p>
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Product</TableHead>
+                          <TableHead className="text-right">Units</TableHead>
+                          <TableHead className="text-right">Sold for</TableHead>
+                          <TableHead className="hidden text-right sm:table-cell">Cost</TableHead>
+                          <TableHead className="text-right">Margin</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {sales.products.slice(0, 8).map((p) => (
+                          <TableRow key={p.productId}>
+                            <TableCell>
+                              <div className="font-medium">{p.name}</div>
+                              <div className="text-xs text-muted-foreground">{p.sku}</div>
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatNumber(p.units)}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatLE(p.soldFor)}
+                            </TableCell>
+                            <TableCell className="hidden text-right tabular-nums text-muted-foreground sm:table-cell">
+                              {p.costKnown ? formatLE(p.cost) : "no BOM cost"}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <span className="tabular-nums font-semibold">
+                                {p.costKnown ? pct(p.marginPct) : "—"}
+                              </span>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                    Not matched to a product
+                  </CardTitle>
+                  <CardDescription>
+                    Lines with a SKU the ERP does not know. Their revenue is counted; their
+                    cost is not.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {sales.unmatched.length === 0 ? (
+                    <div className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                      <PackageCheck className="h-4 w-4" />
+                      Every line on these orders matched a product.
+                    </div>
+                  ) : (
+                    <>
+                      {sales.unmatched.slice(0, 8).map((u, i) => (
+                        <div
+                          key={`${u.orderName}-${u.sku ?? u.title}-${i}`}
+                          className="flex items-start justify-between gap-2 rounded-xl border p-2.5 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{u.title}</div>
+                            <div className="truncate text-xs text-muted-foreground">
+                              {u.sku ? `SKU ${u.sku}` : "no SKU"} · {u.orderName}
+                            </div>
+                          </div>
+                          <Badge variant="warning">×{u.quantity}</Badge>
+                        </div>
+                      ))}
+                      {sales.unmatched.length > 8 && (
+                        <p className="text-xs text-muted-foreground">
+                          +{sales.unmatched.length - 8} more unmatched line
+                          {sales.unmatched.length - 8 === 1 ? "" : "s"}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </>
+        ) : (
+          <Card>
+            <CardContent className="px-6 py-6 text-sm text-muted-foreground">
+              {salesError ?? "No order figures available."}
+            </CardContent>
+          </Card>
+        )}
+      </section>
+    </>
+  );
+}
+
+function SalesFallback() {
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="font-display text-lg font-semibold tracking-tight">Sales</h2>
+        <p className="text-sm text-muted-foreground">
+          Reading Shopify orders and the BOM cost of each product...
+        </p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Card key={i}>
+            <CardContent className="px-6 py-6 text-sm text-muted-foreground">
+              Loading...
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -14,6 +14,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
   session: { strategy: "jwt" },
   pages: { signIn: "/login" },
+  // Follow the incoming host rather than a fixed URL, so preview deployments
+  // can be signed into on their own domain.
+  trustHost: true,
   providers: [
     Credentials({
       name: "Credentials",

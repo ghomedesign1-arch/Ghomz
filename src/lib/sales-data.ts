@@ -89,10 +89,15 @@ type CostCache = NonNullable<Parameters<typeof resolveProductCost>[2]>;
 async function unitCostOf(
   product: SkuProduct,
   cache: CostCache,
+  deadline = Number.POSITIVE_INFINITY,
 ): Promise<{ cost: number; known: boolean }> {
   if (product.cachedUnitCost !== null && product.cachedUnitCost !== undefined) {
     return { cost: product.cachedUnitCost, known: true };
   }
+  // A live BOM walk costs several queries per product. Past the deadline we
+  // stop resolving and report the cost as unknown, so one render can never walk
+  // the whole catalog and leave the page hanging.
+  if (Date.now() >= deadline) return { cost: 0, known: false };
   try {
     const { breakdown } = await resolveProductCost(
       product.id,
@@ -109,7 +114,9 @@ export async function buildSalesSummary(
   orders: ShopifyOrderSummary[],
   metaFor: (order: ShopifyOrderSummary) => ShopifyOrderMeta,
   windowDays: number,
+  budgetMs = 3000,
 ): Promise<SalesSummary> {
+  const deadline = Date.now() + budgetMs;
   const active = orders.filter((o) => {
     const status = (o.financial_status ?? "").toLowerCase();
     if (status === "refunded" || status === "voided") return false;
@@ -174,7 +181,7 @@ export async function buildSalesSummary(
 
       let unit = costByProduct.get(product.id);
       if (!unit) {
-        unit = await unitCostOf(product, costCache);
+        unit = await unitCostOf(product, costCache, deadline);
         costByProduct.set(product.id, unit);
       }
 
@@ -242,10 +249,14 @@ export interface CatalogCostRow {
  * are resolved live, up to `liveBudget` of them, so one dashboard render cannot
  * walk every BOM in the catalog. Nothing is written back.
  */
-export async function loadCatalogCostRows(liveBudget = 60): Promise<{
+export async function loadCatalogCostRows(
+  liveBudget = 12,
+  budgetMs = 2500,
+): Promise<{
   rows: CatalogCostRow[];
   uncosted: number;
 }> {
+  const deadline = Date.now() + budgetMs;
   const products = await prisma.product.findMany({
     select: {
       id: true,
@@ -265,7 +276,7 @@ export async function loadCatalogCostRows(liveBudget = 60): Promise<{
     const retail = Number(p.retailPrice ?? 0);
     let cost = p.cachedUnitCost;
     if (cost === null || cost === undefined) {
-      if (liveBudget <= 0) {
+      if (liveBudget <= 0 || Date.now() >= deadline) {
         uncosted++;
         continue;
       }
