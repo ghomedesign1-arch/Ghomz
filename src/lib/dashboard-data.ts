@@ -178,18 +178,6 @@ export async function getDashboardData(
       })),
     ];
 
-    // ── Top products by retail price (no BOM resolution needed) ──────────────
-    const topProducts = products
-      .map((p) => {
-        const retail = Number(p.retailPrice);
-        const wholesale = Number(p.wholesalePrice);
-        const profit = retail - wholesale;
-        const margin = retail > 0 ? (profit / retail) * 100 : 0;
-        return { name: p.name, sku: p.sku, retail, cost: wholesale, margin, profit };
-      })
-      .sort((a, b) => b.profit - a.profit)
-      .slice(0, 5);
-
     // ── Sponge volume (inline calc, no costing import) ────────────────────────
     const spongeInventoryVolumeM3 =
       sponges.reduce((a, s) => a + s.widthCm * s.depthCm * s.heightCm * s.stockBlocks, 0) / 1_000_000;
@@ -211,7 +199,6 @@ export async function getDashboardData(
       materialMix,
       fabricUsage: fabrics.map((f) => ({ fabric: f.name, meters: f.stockMeters })),
       lowStock,
-      topProducts,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -245,11 +232,5 @@ const DEMO_DATA = {
   lowStock: [
     { name: "Grey 40 Hard", kind: "Sponge" as const, left: "3 blocks" },
     { name: "Vaseline", kind: "Packaging" as const, left: "12.0 kg" },
-  ],
-  topProducts: [
-    { name: "Fluff L Shape Sofa", sku: "GH-LSF-001", retail: 18500, cost: 9600,  margin: 48.1, profit: 8900 },
-    { name: "Cloud Kids Bed",     sku: "GH-BED-001", retail: 9600,  cost: 5100,  margin: 46.8, profit: 4500 },
-    { name: "Fluff Chair",        sku: "GH-CHR-001", retail: 5400,  cost: 2800,  margin: 48.2, profit: 2600 },
-    { name: "Fluff Ottoman",      sku: "GH-OTT-001", retail: 2800,  cost: 1450,  margin: 48.2, profit: 1350 },
   ],
 };

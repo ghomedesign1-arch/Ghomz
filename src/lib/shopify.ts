@@ -1,3 +1,4 @@
+const SHOPIFY_TIMEOUT_MS = 10_000;
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 
@@ -186,6 +187,7 @@ export async function fetchRecentOrders(
         "Content-Type": "application/json",
       },
       cache: "no-store",
+      signal: AbortSignal.timeout(SHOPIFY_TIMEOUT_MS),
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -215,6 +217,7 @@ async function fetchOpenUnfulfilledOrders(): Promise<ShopifyOrderSummary[]> {
       "Content-Type": "application/json",
     },
     cache: "no-store",
+    signal: AbortSignal.timeout(SHOPIFY_TIMEOUT_MS),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -263,6 +266,7 @@ export async function fetchOrderById(
         "Content-Type": "application/json",
       },
       cache: "no-store",
+      signal: AbortSignal.timeout(SHOPIFY_TIMEOUT_MS),
     },
   );
   if (!res.ok) return null;

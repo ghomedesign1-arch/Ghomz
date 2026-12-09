@@ -10,6 +10,7 @@ cd "$(dirname "$0")"
 step() { printf "\n\033[1;33m▶ %s\033[0m\n" "$1"; }
 ok()   { printf "\033[1;32m✓ %s\033[0m\n" "$1"; }
 err()  { printf "\033[1;31m✗ %s\033[0m\n" "$1" >&2; }
+warn() { printf "\033[1;33m! %s\033[0m\n" "$1"; }
 
 # ── 1. Prerequisites ──────────────────────────────────────────────────────
 step "Checking prerequisites"
@@ -79,12 +80,19 @@ step "Applying Prisma schema"
 npm run db:push
 
 step "Seeding demo data"
-npm run db:seed
+# The seed deletes every row, so it only runs when told to, and it creates no
+# account unless real credentials are supplied. Set these before running setup.sh:
+#   SEED_ALLOW_RESET=1 SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='...'
+if [ "${SEED_ALLOW_RESET:-}" = "1" ]; then
+  npm run db:seed
+else
+  warn "Skipped seeding: set SEED_ALLOW_RESET=1 (plus SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD) to load demo data and an account"
+fi
 
 # ── 6. Launch ────────────────────────────────────────────────────────────
 step "Starting the dev server"
 echo "   Open http://localhost:3000"
-echo "   Sign in with founder@g-homz.com  /  changeme123"
+echo "   Sign in with the account you seeded (SEED_ADMIN_EMAIL)"
 echo "   (Press Ctrl+C to stop)"
 echo
 npm run dev

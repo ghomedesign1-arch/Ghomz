@@ -58,15 +58,6 @@ export default async function LoginPage({
             next={searchParams.next}
             initialError={searchParams.error}
           />
-          <div className="rounded-xl border bg-secondary/40 p-3 text-xs text-muted-foreground">
-            <div className="font-medium text-foreground">Seeded admin</div>
-            <div className="mt-1 tabular-nums">
-              founder@g-homz.com · changeme123
-            </div>
-            <div className="mt-1">
-              Run <code className="rounded bg-secondary px-1">npm run db:seed</code> to provision.
-            </div>
-          </div>
         </div>
       </div>
     </div>
