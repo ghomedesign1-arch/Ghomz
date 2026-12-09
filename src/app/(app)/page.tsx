@@ -502,7 +502,7 @@ async function SalesSection({
                       ? `${formatNumber(sales.uncosted.noBom)} with no BOM rows`
                       : null,
                     sales.uncosted.budget > 0
-                      ? `${formatNumber(sales.uncosted.budget)} skipped to keep the page fast`
+                      ? `${formatNumber(sales.uncosted.budget)} not priced yet`
                       : null,
                     sales.uncosted.error > 0
                       ? `${formatNumber(sales.uncosted.error)} that failed to resolve`
@@ -521,8 +521,8 @@ async function SalesSection({
                   {excludedNames.length === 1
                     ? "1 order is"
                     : `${formatNumber(excludedNames.length)} orders are`}{" "}
-                  left out of it: {excludedNames.slice(0, 8).join(", ")}
-                  {excludedNames.length > 8 ? ` and ${excludedNames.length - 8} more` : ""}.
+                  left out of it: {excludedNames.slice(0, 12).join(", ")}
+                  {excludedNames.length > 12 ? ` and ${excludedNames.length - 12} more` : ""}.
                 </>
               ) : null}
             </p>
@@ -565,7 +565,11 @@ async function SalesSection({
                               {formatLE(p.soldFor)}
                             </TableCell>
                             <TableCell className="hidden text-right tabular-nums text-muted-foreground sm:table-cell">
-                              {p.costKnown ? formatLE(p.cost) : "no BOM cost"}
+                              {p.costKnown
+                                ? formatLE(p.cost)
+                                : p.costReason === "no-bom"
+                                  ? "no BOM cost"
+                                  : "not priced yet"}
                             </TableCell>
                             <TableCell className="text-right">
                               <span className="tabular-nums font-semibold">

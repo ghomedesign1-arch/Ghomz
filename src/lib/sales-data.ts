@@ -56,6 +56,8 @@ export interface SoldProductRow {
   marginPct: number;
   /** false when the BOM could not be resolved, so cost and margin are 0. */
   costKnown: boolean;
+  /** why the cost is unknown, so the table can say which case it is. */
+  costReason?: "no-bom" | "budget" | "error";
 }
 
 export interface SalesSummary {
@@ -288,7 +290,10 @@ export async function buildSalesSummary(
       row.units += li.quantity;
       row.soldFor += li.lineTotal * factor;
       row.cost += unit.cost * li.quantity;
-      if (!unit.known) row.costKnown = false;
+      if (!unit.known) {
+        row.costKnown = false;
+        row.costReason = unit.reason;
+      }
       rows.set(product.id, row);
     }
 
