@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { spongeYieldsInput } from "@/lib/validators";
 import { HttpError, requireRole, withApi } from "@/lib/rbac";
+import { invalidateAllProductCosts } from "@/lib/product-cost-cache";
 
 /**
  * GET /api/sponges/[id]/yields — list the cutting plan for one sponge block.
@@ -60,6 +61,11 @@ export const PUT = withApi(async (
       })),
     }),
   ]);
+
+  // A cutting plan decides how the block's cost is split across products, so
+  // every saved unit cost is stale the moment the plan changes. The plan can
+  // name any product, so the whole cache goes.
+  await invalidateAllProductCosts();
 
   return NextResponse.json({ ok: true });
 });

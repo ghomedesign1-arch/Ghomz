@@ -1,0 +1,297 @@
+import "server-only";
+import { prisma } from "@/lib/prisma";
+import { resolveProductCost } from "@/lib/product-cost";
+import {
+  effectiveLineItems,
+  orderPayment,
+  type ShopifyOrderMeta,
+  type ShopifyOrderSummary,
+} from "@/lib/shopify";
+import {
+  loadSkuProductMap,
+  orderSkus,
+  type SkuProduct,
+} from "@/lib/shopify-order-matching";
+
+/**
+ * Sales figures for the dashboard: real Shopify orders joined to ERP product
+ * cost.
+ *
+ * Nothing here is stored. Orders are read from Shopify on each render, their
+ * money comes from Shopify (with the ERP's own line edits and discount applied,
+ * exactly as the orders page and the ticket do), and the cost comes from the
+ * product BOM. Every number is therefore only as good as the order window and
+ * the BOM, and the summary says so: `matchedUnits` against `totalUnits` and the
+ * unmatched line list are part of the result, not a footnote.
+ */
+
+/** Windows the dashboard can show, in days. */
+export const SALES_WINDOWS = [30, 90, 180, 365];
+
+export function parseSalesWindow(raw: string | undefined): number {
+  const n = Number(raw);
+  return SALES_WINDOWS.includes(n) ? n : 30;
+}
+
+export interface UnmatchedLine {
+  orderName: string;
+  sku: string | null;
+  title: string;
+  variantTitle: string | null;
+  quantity: number;
+}
+
+export interface SoldProductRow {
+  productId: string;
+  name: string;
+  sku: string;
+  units: number;
+  soldFor: number;
+  cost: number;
+  margin: number;
+  marginPct: number;
+  /** false when the BOM could not be resolved, so cost and margin are 0. */
+  costKnown: boolean;
+}
+
+export interface SalesSummary {
+  windowDays: number;
+  orderCount: number;
+  /** Items after discounts, before shipping and tax. */
+  soldFor: number;
+  /** Money the ERP/Shopify say has been collected, including shipping and tax. */
+  collected: number;
+  cost: number;
+  margin: number;
+  marginPct: number;
+  matchedUnits: number;
+  totalUnits: number;
+  unmatchedUnits: number;
+  unmatched: UnmatchedLine[];
+  products: SoldProductRow[];
+  currency: string | null;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function num(...candidates: (string | number | null | undefined)[]): number {
+  for (const c of candidates) {
+    if (c === null || c === undefined || c === "") continue;
+    const n = Number(c);
+    if (Number.isFinite(n)) return n;
+  }
+  return 0;
+}
+
+/** Unit cost from the saved BOM cost, or a live resolve when it was never costed. */
+type CostCache = NonNullable<Parameters<typeof resolveProductCost>[2]>;
+
+async function unitCostOf(
+  product: SkuProduct,
+  cache: CostCache,
+): Promise<{ cost: number; known: boolean }> {
+  if (product.cachedUnitCost !== null && product.cachedUnitCost !== undefined) {
+    return { cost: product.cachedUnitCost, known: true };
+  }
+  try {
+    const { breakdown } = await resolveProductCost(
+      product.id,
+      new Set<string>(),
+      cache,
+    );
+    return { cost: breakdown.totalCost, known: true };
+  } catch {
+    return { cost: 0, known: false };
+  }
+}
+
+export async function buildSalesSummary(
+  orders: ShopifyOrderSummary[],
+  metaFor: (order: ShopifyOrderSummary) => ShopifyOrderMeta,
+  windowDays: number,
+): Promise<SalesSummary> {
+  const active = orders.filter((o) => {
+    const status = (o.financial_status ?? "").toLowerCase();
+    if (status === "refunded" || status === "voided") return false;
+    return metaFor(o).status !== "CANCELLED";
+  });
+
+  const bySku = await loadSkuProductMap(active.flatMap(orderSkus));
+  const costCache: CostCache = new Map();
+  const costByProduct = new Map<string, { cost: number; known: boolean }>();
+
+  const rows = new Map<string, SoldProductRow>();
+  const unmatched: UnmatchedLine[] = [];
+  let soldFor = 0;
+  let collected = 0;
+  let cost = 0;
+  let matchedUnits = 0;
+  let totalUnits = 0;
+  let currency: string | null = null;
+
+  for (const order of active) {
+    const meta = metaFor(order);
+    const lines = effectiveLineItems(order, meta).filter((li) => li.quantity > 0);
+    if (lines.length === 0) continue;
+
+    currency = currency ?? order.currency;
+
+    // Shopify's subtotal is after line discounts; ERP line edits replace it
+    // when present, and the ERP order discount comes off on top.
+    const gross = lines.reduce((a, li) => a + li.lineTotal, 0);
+    const hasOverrides = lines.some((li) => li.isCustom);
+    const shopifySubtotal = num(
+      order.current_subtotal_price,
+      order.subtotal_price,
+      gross,
+    );
+    const erpDiscount = Math.max(0, Number(meta.discount ?? 0));
+    const orderSoldFor = Math.max(
+      0,
+      (hasOverrides ? gross : shopifySubtotal) - erpDiscount,
+    );
+
+    soldFor += orderSoldFor;
+    collected += orderPayment(order, meta).paid;
+    // Spread the order-level discount over the lines in proportion to price so
+    // the per-product rows add up to the order total.
+    const factor = gross > 0 ? orderSoldFor / gross : 0;
+
+    for (const li of lines) {
+      totalUnits += li.quantity;
+      const product = li.sku ? bySku.get(li.sku) : undefined;
+      if (!product) {
+        unmatched.push({
+          orderName: order.name,
+          sku: li.sku,
+          title: li.title,
+          variantTitle: li.variantTitle,
+          quantity: li.quantity,
+        });
+        continue;
+      }
+      matchedUnits += li.quantity;
+
+      let unit = costByProduct.get(product.id);
+      if (!unit) {
+        unit = await unitCostOf(product, costCache);
+        costByProduct.set(product.id, unit);
+      }
+
+      const row =
+        rows.get(product.id) ??
+        {
+          productId: product.id,
+          name: product.name,
+          sku: product.sku,
+          units: 0,
+          soldFor: 0,
+          cost: 0,
+          margin: 0,
+          marginPct: 0,
+          costKnown: unit.known,
+        };
+      row.units += li.quantity;
+      row.soldFor += li.lineTotal * factor;
+      row.cost += unit.cost * li.quantity;
+      if (!unit.known) row.costKnown = false;
+      rows.set(product.id, row);
+    }
+  }
+
+  for (const row of Array.from(rows.values())) {
+    row.soldFor = round2(row.soldFor);
+    row.cost = round2(row.cost);
+    row.margin = round2(row.soldFor - row.cost);
+    row.marginPct = row.soldFor > 0 ? round2((row.margin / row.soldFor) * 100) : 0;
+    if (row.costKnown) cost += row.cost;
+  }
+
+  const margin = round2(soldFor - cost);
+
+  return {
+    windowDays,
+    orderCount: active.length,
+    soldFor: round2(soldFor),
+    collected: round2(collected),
+    cost: round2(cost),
+    margin,
+    marginPct: soldFor > 0 ? round2((margin / soldFor) * 100) : 0,
+    matchedUnits,
+    totalUnits,
+    unmatchedUnits: totalUnits - matchedUnits,
+    unmatched,
+    products: Array.from(rows.values()).sort((a, b) => b.soldFor - a.soldFor),
+    currency,
+  };
+}
+
+export interface CatalogCostRow {
+  id: string;
+  name: string;
+  sku: string;
+  retail: number;
+  cost: number | null;
+  profit: number | null;
+  marginPct: number | null;
+}
+
+/**
+ * Catalog products with their real BOM cost, for the "most profitable
+ * products" table. Saved costs are used as-is; products that were never costed
+ * are resolved live, up to `liveBudget` of them, so one dashboard render cannot
+ * walk every BOM in the catalog. Nothing is written back.
+ */
+export async function loadCatalogCostRows(liveBudget = 60): Promise<{
+  rows: CatalogCostRow[];
+  uncosted: number;
+}> {
+  const products = await prisma.product.findMany({
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      retailPrice: true,
+      cachedUnitCost: true,
+    },
+    orderBy: { retailPrice: "desc" },
+  });
+
+  const cache: CostCache = new Map();
+  const rows: CatalogCostRow[] = [];
+  let uncosted = 0;
+
+  for (const p of products) {
+    const retail = Number(p.retailPrice ?? 0);
+    let cost = p.cachedUnitCost;
+    if (cost === null || cost === undefined) {
+      if (liveBudget <= 0) {
+        uncosted++;
+        continue;
+      }
+      liveBudget--;
+      const resolved = await unitCostOf(
+        { id: p.id, sku: p.sku, name: p.name, cachedUnitCost: null },
+        cache,
+      );
+      if (!resolved.known) {
+        uncosted++;
+        continue;
+      }
+      cost = resolved.cost;
+    }
+    const profit = round2(retail - cost);
+    rows.push({
+      id: p.id,
+      name: p.name,
+      sku: p.sku,
+      retail: round2(retail),
+      cost: round2(cost),
+      profit,
+      marginPct: retail > 0 ? round2((profit / retail) * 100) : 0,
+    });
+  }
+
+  rows.sort((a, b) => (b.profit ?? 0) - (a.profit ?? 0));
+  return { rows, uncosted };
+}
