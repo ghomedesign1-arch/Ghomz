@@ -615,7 +615,14 @@ async function SalesSection({
                               <div className="truncate text-xs text-amber-600 dark:text-amber-400">
                                 looks like {u.guess.name} ({u.guess.sku})
                               </div>
-                            ) : null}
+                            ) : (
+                              <div className="truncate text-xs text-muted-foreground">
+                                no ERP product looks like this
+                              </div>
+                            )}
+                            <div className="truncate text-xs text-muted-foreground">
+                              {u.variantTitle ? `variant: ${u.variantTitle}` : "no variant text"}
+                            </div>
                           </div>
                           <Badge variant="warning">×{u.quantity}</Badge>
                         </div>
