@@ -243,7 +243,13 @@ export function resolveLine(
           ({ p }) => p.size === parsed.size && p.variant === parsed.variant,
         )
       : [];
-  const complete = exact.length === 1;
+  const complete = exact.length === 1 || pool.length === 1;
+  const winner =
+    exact.length === 1
+      ? exact[0].p
+      : pool.length === 1
+        ? pool[0].p
+        : null;
 
   const candidates = pool.slice(0, 5).map(({ p }) => ({
     id: p.id,
@@ -251,13 +257,9 @@ export function resolveLine(
     name: p.name,
   }));
 
-  if (complete) {
+  if (complete && winner) {
     return {
-      product: {
-        id: exact[0].p.id,
-        sku: exact[0].p.sku,
-        name: exact[0].p.name,
-      },
+      product: { id: winner.id, sku: winner.sku, name: winner.name },
       via: "name",
       confidence: "high",
       candidates,
