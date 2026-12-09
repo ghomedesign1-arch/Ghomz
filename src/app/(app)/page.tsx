@@ -532,7 +532,7 @@ async function SalesSection({
                 <CardHeader>
                   <CardTitle>Products sold</CardTitle>
                   <CardDescription>
-                    Top products in this window, with their BOM cost and margin.
+                    Every product sold in this window, with its BOM cost and margin.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="px-0">
@@ -552,7 +552,7 @@ async function SalesSection({
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {sales.products.slice(0, 8).map((p) => (
+                        {sales.products.map((p) => (
                           <TableRow key={p.productId}>
                             <TableCell>
                               <div className="font-medium">{p.name}</div>

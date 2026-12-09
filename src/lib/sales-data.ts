@@ -142,6 +142,34 @@ async function unitCostOf(
   }
 }
 
+/**
+ * Price several products at once. One BOM walk is several queries, so walking
+ * products one after another is what made the sales section wait. Resolving a
+ * few at a time overlaps that work without flooding the connection pool.
+ */
+async function priceProducts(
+  products: SkuProduct[],
+  cache: CostCache,
+  deadline: number,
+  concurrency = 6,
+): Promise<Map<string, CostOutcome>> {
+  const out = new Map<string, CostOutcome>();
+  let next = 0;
+  const workers: Promise<void>[] = [];
+  for (let w = 0; w < Math.min(concurrency, products.length); w++) {
+    workers.push(
+      (async () => {
+        while (next < products.length) {
+          const product = products[next++];
+          out.set(product.id, await unitCostOf(product, cache, deadline));
+        }
+      })(),
+    );
+  }
+  await Promise.all(workers);
+  return out;
+}
+
 export async function buildSalesSummary(
   orders: ShopifyOrderSummary[],
   metaFor: (order: ShopifyOrderSummary) => ShopifyOrderMeta,
@@ -180,6 +208,41 @@ export async function buildSalesSummary(
   const nameIndex = indexProducts(catalog);
   const costCache: CostCache = new Map();
   const costByProduct = new Map<string, CostOutcome>();
+
+  // Find every product that still needs a live BOM walk before pricing
+  // anything, so the walks run side by side instead of one per sold line.
+  const needPrice = new Map<string, SkuProduct>();
+  for (const order of active) {
+    const lines = effectiveLineItems(order, metaFor(order)).filter(
+      (li) => li.quantity > 0,
+    );
+    for (const li of lines) {
+      const resolution = resolveLine(
+        { sku: li.sku, title: li.title, variantTitle: li.variantTitle },
+        bySku,
+        nameIndex,
+      );
+      const product = resolution.product
+        ? byId.get(resolution.product.id)
+        : undefined;
+      if (!product) continue;
+      const cached = product.cachedUnitCost;
+      if (cached !== null && cached !== undefined && Number(cached) > 0) {
+        continue;
+      }
+      needPrice.set(product.id, product);
+    }
+  }
+  if (needPrice.size > 0) {
+    const priced = await priceProducts(
+      Array.from(needPrice.values()),
+      costCache,
+      deadline,
+    );
+    for (const entry of Array.from(priced.entries())) {
+      costByProduct.set(entry[0], entry[1]);
+    }
+  }
 
   const rows = new Map<string, SoldProductRow>();
   const unmatched: UnmatchedLine[] = [];
