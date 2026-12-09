@@ -4,6 +4,11 @@ import { HttpError, requireRole, withApi } from "@/lib/rbac";
 import { resolveProductCost } from "@/lib/product-cost";
 import { syncOrdersStock } from "@/lib/semi-stock";
 import {
+  groupOrderLinesByProduct,
+  loadSkuProductMap,
+  orderSkus,
+} from "@/lib/shopify-order-matching";
+import {
   fetchOrderById,
   getOrderMeta,
   getShopifyToken,
@@ -266,9 +271,7 @@ async function promoteOrder(orderId: number): Promise<ShopifyOrderMeta> {
   const order = payload.order;
   if (!order) throw new HttpError(404, "Order not found on Shopify");
 
-  const skuSet = Array.from(
-    new Set(order.line_items.map((li) => li.sku).filter(Boolean) as string[]),
-  );
+  const skuSet = orderSkus(order);
   if (skuSet.length === 0) {
     throw new HttpError(
       422,
@@ -277,29 +280,8 @@ async function promoteOrder(orderId: number): Promise<ShopifyOrderMeta> {
   }
   // Match by primary SKU or by any alias SKU (set via /products/color-merge)
   // so colour-only Shopify variants still find their canonical ERP product.
-  const products = await prisma.product.findMany({
-    where: {
-      OR: [
-        { sku: { in: skuSet } },
-        { aliasSkus: { hasSome: skuSet } },
-      ],
-    },
-    select: { id: true, sku: true, name: true, aliasSkus: true },
-  });
-  const bySku = new Map<string, { id: string; sku: string; name: string }>();
-  for (const p of products) {
-    bySku.set(p.sku, { id: p.id, sku: p.sku, name: p.name });
-    for (const alias of p.aliasSkus) {
-      bySku.set(alias, { id: p.id, sku: p.sku, name: p.name });
-    }
-  }
-  const grouped = new Map<string, number>();
-  for (const li of order.line_items) {
-    if (!li.sku) continue;
-    const p = bySku.get(li.sku);
-    if (!p) continue;
-    grouped.set(p.id, (grouped.get(p.id) ?? 0) + li.quantity);
-  }
+  // Shared with the dashboard's sales figures so both agree per line.
+  const grouped = groupOrderLinesByProduct(order, await loadSkuProductMap(skuSet));
   if (grouped.size === 0) {
     throw new HttpError(
       422,
@@ -325,7 +307,7 @@ async function promoteOrder(orderId: number): Promise<ShopifyOrderMeta> {
     : null;
 
   let firstLogId: string | null = null;
-  for (const [productId, qty] of Array.from(grouped.entries())) {
+  for (const [productId, { quantity: qty }] of Array.from(grouped.entries())) {
     const { breakdown } = await resolveProductCost(productId);
     const unitCost = breakdown.totalCost;
     const log = await prisma.productionLog.create({
