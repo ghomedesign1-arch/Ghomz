@@ -398,6 +398,7 @@ async function SalesSection({
   // A margin built on a handful of costed units is not a margin. Below half the
   // units having a real cost, the tile says so instead of printing a number.
   const marginShown = !!sales && sales.costedUnits > 0 && coverage >= 0.5;
+  const excludedNames = (sales?.excludedOrders ?? []).map((o) => o.orderName);
   const unmatchedBySku = new Map<string, { label: string; quantity: number }>();
   for (const u of sales?.unmatched ?? []) {
     const key = u.sku ?? "__no_sku__";
@@ -468,7 +469,7 @@ async function SalesSection({
                 icon={<TrendingUp className="h-5 w-5" />}
                 hint={
                   marginShown
-                    ? `${formatLE(sales.margin)} · before shipping, fees and tax`
+                    ? `${formatLE(sales.margin)} from ${formatLE(sales.marginSoldFor)} of costed lines · before shipping, fees and tax`
                     : `Not shown: cost is known for only ${formatNumber(sales.costedUnits)} of ${formatNumber(sales.totalUnits)} units`
                 }
                 highlight={
@@ -513,6 +514,17 @@ async function SalesSection({
               .{" "}
               {formatNumber(sales.matchedBySku)} of the matched units came from a SKU and{" "}
               {formatNumber(sales.matchedByName)} from the product name.
+              {excludedNames.length > 0 ? (
+                <>
+                  {" "}
+                  The margin counts only lines with a known cost, so{" "}
+                  {excludedNames.length === 1
+                    ? "1 order is"
+                    : `${formatNumber(excludedNames.length)} orders are`}{" "}
+                  left out of it: {excludedNames.slice(0, 8).join(", ")}
+                  {excludedNames.length > 8 ? ` and ${excludedNames.length - 8} more` : ""}.
+                </>
+              ) : null}
             </p>
 
             <div className="grid gap-4 lg:grid-cols-3">

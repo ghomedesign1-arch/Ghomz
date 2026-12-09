@@ -66,8 +66,13 @@ export interface SalesSummary {
   /** Money the ERP/Shopify say has been collected, including shipping and tax. */
   collected: number;
   cost: number;
+  /** Revenue and cost of the lines that actually have a cost. Margin uses these. */
+  marginSoldFor: number;
+  marginCost: number;
   margin: number;
   marginPct: number;
+  /** Orders holding at least one line whose cost is unknown. */
+  excludedOrders: { orderName: string; items: string[] }[];
   matchedUnits: number;
   /** How those matched units were resolved. */
   matchedBySku: number;
@@ -183,6 +188,9 @@ export async function buildSalesSummary(
   let matchedBySku = 0;
   let matchedByName = 0;
   let costedUnits = 0;
+  let marginSoldFor = 0;
+  let marginCost = 0;
+  const excludedOrders: { orderName: string; items: string[] }[] = [];
   let totalUnits = 0;
   const uncosted = { noBom: 0, budget: 0, error: 0 };
   let currency: string | null = null;
@@ -191,6 +199,7 @@ export async function buildSalesSummary(
     const meta = metaFor(order);
     const lines = effectiveLineItems(order, meta).filter((li) => li.quantity > 0);
     if (lines.length === 0) continue;
+    const orderUncosted: string[] = [];
 
     currency = currency ?? order.currency;
 
@@ -248,12 +257,19 @@ export async function buildSalesSummary(
       }
       if (unit.known) {
         costedUnits += li.quantity;
+        // A line only counts towards the margin when its cost is known, so an
+        // unpriced item can never read as profit.
+        marginSoldFor += li.lineTotal * factor;
+        marginCost += unit.cost * li.quantity;
       } else if (unit.reason === "budget") {
         uncosted.budget += li.quantity;
+        orderUncosted.push(li.title);
       } else if (unit.reason === "no-bom") {
         uncosted.noBom += li.quantity;
+        orderUncosted.push(li.title);
       } else {
         uncosted.error += li.quantity;
+        orderUncosted.push(li.title);
       }
 
       const row =
@@ -275,6 +291,10 @@ export async function buildSalesSummary(
       if (!unit.known) row.costKnown = false;
       rows.set(product.id, row);
     }
+
+    if (orderUncosted.length > 0) {
+      excludedOrders.push({ orderName: order.name, items: orderUncosted });
+    }
   }
 
   for (const row of Array.from(rows.values())) {
@@ -285,7 +305,7 @@ export async function buildSalesSummary(
     if (row.costKnown) cost += row.cost;
   }
 
-  const margin = round2(soldFor - cost);
+  const margin = round2(marginSoldFor - marginCost);
 
   return {
     windowDays,
@@ -294,7 +314,10 @@ export async function buildSalesSummary(
     collected: round2(collected),
     cost: round2(cost),
     margin,
-    marginPct: soldFor > 0 ? round2((margin / soldFor) * 100) : 0,
+    marginSoldFor: round2(marginSoldFor),
+    marginCost: round2(marginCost),
+    marginPct: marginSoldFor > 0 ? round2((margin / marginSoldFor) * 100) : 0,
+    excludedOrders,
     matchedUnits,
     matchedBySku,
     matchedByName,
