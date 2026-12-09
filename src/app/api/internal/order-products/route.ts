@@ -162,9 +162,12 @@ export const GET = withApi(async (request: Request) => {
       createdAt: string;
       title: string;
       variantTitle: string | null;
+      shopifyTitle: string;
+      shopifyVariantTitle: string | null;
       sku: string | null;
       quantity: number;
       unitPrice: number;
+      shopifyUnitPrice: number;
       matchedSku: string | null;
       matchedName: string | null;
       edited: boolean;
@@ -183,9 +186,12 @@ export const GET = withApi(async (request: Request) => {
           createdAt: scanned.createdAt,
           title: line.title,
           variantTitle: line.variantTitle,
+          shopifyTitle: line.originalTitle,
+          shopifyVariantTitle: line.originalVariantTitle,
           sku: line.sku,
           quantity: line.quantity,
           unitPrice: line.unitPrice,
+          shopifyUnitPrice: line.originalUnitPrice,
           matchedSku: line.matchedProductSku,
           matchedName: line.matchedProductName,
           edited: line.edited,
