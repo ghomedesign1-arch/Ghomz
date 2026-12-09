@@ -152,6 +152,48 @@ export const GET = withApi(async (request: Request) => {
   await requireRole("ADMIN", "MANAGER");
   const url = new URL(request.url);
   const unlinkedDays = Number(url.searchParams.get("unlinked") ?? "");
+  const linesDays = Number(url.searchParams.get("lines") ?? "");
+
+  if (Number.isFinite(linesDays) && linesDays > 0) {
+    const days = Math.min(365, Math.max(1, Math.floor(linesDays)));
+    const { orders, meta, bySku, index } = await loadContext(days);
+    const out: {
+      order: string;
+      createdAt: string;
+      title: string;
+      variantTitle: string | null;
+      sku: string | null;
+      quantity: number;
+      unitPrice: number;
+      matchedSku: string | null;
+      matchedName: string | null;
+      edited: boolean;
+    }[] = [];
+    for (const order of orders) {
+      const scanned = scanOrder(
+        order,
+        meta.get(order.id) ?? DEFAULT_ORDER_META,
+        bySku,
+        index,
+      );
+      for (const line of scanned.lines) {
+        if (line.quantity <= 0) continue;
+        out.push({
+          order: scanned.name,
+          createdAt: scanned.createdAt,
+          title: line.title,
+          variantTitle: line.variantTitle,
+          sku: line.sku,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          matchedSku: line.matchedProductSku,
+          matchedName: line.matchedProductName,
+          edited: line.edited,
+        });
+      }
+    }
+    return Response.json({ days, lines: out });
+  }
 
   if (Number.isFinite(unlinkedDays) && unlinkedDays > 0) {
     const days = Math.min(365, Math.max(1, Math.floor(unlinkedDays)));
