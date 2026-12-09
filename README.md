@@ -31,14 +31,19 @@ Requires **Node.js 18+** and **Docker Desktop** running:
 
 The script starts Postgres in Docker, installs deps, applies the Prisma schema, seeds demo data, and launches the dev server. Re-running it is safe (it skips work that's already done).
 
-Then open [http://localhost:3000](http://localhost:3000) and sign in:
+Then open [http://localhost:3000](http://localhost:3000) and sign in with an account you created:
 
-| Email                 | Password      | Role     |
-| --------------------- | ------------- | -------- |
-| `founder@g-homz.com`  | `changeme123` | ADMIN    |
-| `ops@g-homz.com`      | `changeme123` | MANAGER  |
+```bash
+# the seed refuses to run, and refuses to create an account, without these
+SEED_ALLOW_RESET=1 \
+SEED_ADMIN_EMAIL=you@example.com \
+SEED_ADMIN_PASSWORD='a-real-password-of-12-plus-characters' \
+npm run db:seed
+```
 
-> Change these immediately in any non-local environment.
+There is no built-in account and no built-in password. `SEED_ALLOW_RESET=1` confirms the database may be emptied; the email and password are the account you will sign in with. Add `SEED_MANAGER_EMAIL` and `SEED_MANAGER_PASSWORD` for a second, non-admin account.
+
+> The seed refuses to touch a database whose `NODE_ENV` or `VERCEL_ENV` is `production` unless `SEED_ALLOW_PRODUCTION=1` is also set.
 
 ### Manual setup (no Docker)
 
