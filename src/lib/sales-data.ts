@@ -151,7 +151,7 @@ async function priceProducts(
   products: SkuProduct[],
   cache: CostCache,
   deadline: number,
-  concurrency = 6,
+  concurrency = 12,
 ): Promise<Map<string, CostOutcome>> {
   const out = new Map<string, CostOutcome>();
   let next = 0;
