@@ -45,7 +45,38 @@ const VARIANT_WORDS = [
   "set",
 ];
 
-const NOISE_WORDS = ["gh", "size", "cm", "inch", "inches"];
+const NOISE_WORDS = [
+  "gh",
+  "size",
+  "cm",
+  "inch",
+  "inches",
+  "x",
+  // Colours and finishes say nothing about which product this is.
+  "light",
+  "dark",
+  "beige",
+  "grey",
+  "gray",
+  "white",
+  "black",
+  "blue",
+  "pink",
+  "green",
+  "brown",
+  "cream",
+  "ivory",
+  "mint",
+  "navy",
+  "mustard",
+  "olive",
+  "rose",
+  "sand",
+  "taupe",
+  "teal",
+  "natural",
+  "wood",
+];
 
 /** Lowercase, drop the GH- prefix, flatten punctuation, collapse spaces. */
 export function normalizeTitle(raw: string | null | undefined): string {
@@ -57,9 +88,11 @@ export function normalizeTitle(raw: string | null | undefined): string {
     .trim();
 }
 
-/** "140", "S140", "size 140" all become "140". */
+/** "140", "S140", "W140 x D70 cm" all become "140" (width first when given). */
 export function extractSize(raw: string | null | undefined): string | null {
   const text = normalizeTitle(raw);
+  const width = /\bw\s*(\d{2,3})\b/.exec(text);
+  if (width) return width[1];
   const m = /\b(?:s\s*)?(\d{2,3})\b/.exec(text);
   return m ? m[1] : null;
 }
@@ -95,6 +128,8 @@ export function familyTokens(raw: string | null | undefined): string[] {
     .filter(Boolean)
     .filter((t) => !VARIANT_WORDS.includes(t))
     .filter((t) => !NOISE_WORDS.includes(t))
+    // Dimensions such as w80, d160, h40 describe the size, not the family.
+    .filter((t) => !/^[wdh]\d+$/.test(t))
     .filter((t) => !/^\d+$/.test(t));
 }
 
@@ -199,12 +234,16 @@ export function resolveLine(
   });
 
   const pool = narrowed.length > 0 ? narrowed : scored;
-  const complete =
-    parsed.size !== null &&
-    parsed.variant !== null &&
-    pool.length === 1 &&
-    pool[0].p.size === parsed.size &&
-    pool[0].p.variant === parsed.variant;
+  // A line that names both its size and its variant can be matched outright
+  // when exactly one product carries that same pair, even if looser candidates
+  // also fit the family.
+  const exact =
+    parsed.size !== null && parsed.variant !== null
+      ? pool.filter(
+          ({ p }) => p.size === parsed.size && p.variant === parsed.variant,
+        )
+      : [];
+  const complete = exact.length === 1;
 
   const candidates = pool.slice(0, 5).map(({ p }) => ({
     id: p.id,
@@ -214,7 +253,11 @@ export function resolveLine(
 
   if (complete) {
     return {
-      product: candidates[0],
+      product: {
+        id: exact[0].p.id,
+        sku: exact[0].p.sku,
+        name: exact[0].p.name,
+      },
       via: "name",
       confidence: "high",
       candidates,
