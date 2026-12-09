@@ -11,6 +11,8 @@ import {
   effectiveLineItems,
   fetchRecentOrders,
   getOrdersMeta,
+  type ShopifyOrderSummary,
+  type ShopifyOrderMeta,
 } from "@/lib/shopify";
 
 export const runtime = "nodejs";
@@ -42,6 +44,95 @@ interface StoredOrderLinks {
   lines: Record<string, StoredLink>;
 }
 
+interface ScanLine {
+  id: number;
+  sku: string | null;
+  title: string;
+  variantTitle: string | null;
+  originalTitle: string;
+  originalVariantTitle: string | null;
+  originalQuantity: number;
+  quantity: number;
+  unitPrice: number;
+  originalUnitPrice: number;
+  edited: boolean;
+  note: string | null;
+  matchedProductSku: string | null;
+  matchedProductName: string | null;
+}
+
+interface ScannedOrder {
+  id: number;
+  name: string;
+  createdAt: string;
+  financialStatus: string | null;
+  erpStatus: string;
+  discount: number | null;
+  lines: ScanLine[];
+}
+
+async function loadContext(days: number): Promise<{
+  orders: ShopifyOrderSummary[];
+  meta: Map<number, ShopifyOrderMeta>;
+  bySku: Map<string, MatchCandidate>;
+  index: IndexedProduct[];
+}> {
+  const orders = await fetchRecentOrders(days);
+  const meta = await getOrdersMeta(orders.map((o) => o.id));
+  const catalog = await prisma.product.findMany({
+    select: { id: true, sku: true, name: true, aliasSkus: true },
+  });
+  const bySku = new Map<string, MatchCandidate>();
+  for (const p of catalog) {
+    bySku.set(p.sku, { id: p.id, sku: p.sku, name: p.name });
+    for (const alias of p.aliasSkus) {
+      bySku.set(alias, { id: p.id, sku: p.sku, name: p.name });
+    }
+  }
+  return { orders, meta, bySku, index: indexProducts(catalog) };
+}
+
+function scanOrder(
+  order: ShopifyOrderSummary,
+  orderMeta: ShopifyOrderMeta,
+  bySku: Map<string, MatchCandidate>,
+  index: IndexedProduct[],
+): ScannedOrder {
+  const lines = effectiveLineItems(order, orderMeta).map((li) => {
+    const resolution = resolveLine(
+      { sku: li.sku, title: li.title, variantTitle: li.variantTitle },
+      bySku,
+      index,
+    );
+    const matched = resolution.product && resolution.via ? resolution.product : null;
+    return {
+      id: li.id,
+      sku: li.sku,
+      title: li.title,
+      variantTitle: li.variantTitle,
+      originalTitle: li.original.title,
+      originalVariantTitle: li.original.variantTitle,
+      originalQuantity: li.original.quantity,
+      quantity: li.quantity,
+      unitPrice: li.unitPrice,
+      originalUnitPrice: li.original.unitPrice,
+      edited: li.isCustom,
+      note: li.note,
+      matchedProductSku: matched ? matched.sku : null,
+      matchedProductName: matched ? matched.name : null,
+    };
+  });
+  return {
+    id: order.id,
+    name: order.name,
+    createdAt: order.created_at,
+    financialStatus: order.financial_status,
+    erpStatus: orderMeta.status,
+    discount: orderMeta.discount,
+    lines,
+  };
+}
+
 function parseLinks(value: string): StoredOrderLinks | null {
   try {
     const parsed = JSON.parse(value) as StoredOrderLinks;
@@ -52,9 +143,35 @@ function parseLinks(value: string): StoredOrderLinks | null {
   }
 }
 
-/** What is stored today: how many orders, and how many order lines carry a product. */
-export const GET = withApi(async () => {
+/**
+ * What is stored today: how many orders, and how many order lines carry a
+ * product. `?unlinked=<days>` instead lists every order in the window that got
+ * no link, with each line as Shopify sent it and as the ERP now has it.
+ */
+export const GET = withApi(async (request: Request) => {
   await requireRole("ADMIN", "MANAGER");
+  const url = new URL(request.url);
+  const unlinkedDays = Number(url.searchParams.get("unlinked") ?? "");
+
+  if (Number.isFinite(unlinkedDays) && unlinkedDays > 0) {
+    const days = Math.min(365, Math.max(1, Math.floor(unlinkedDays)));
+    const { orders, meta, bySku, index } = await loadContext(days);
+    const unlinked: ScannedOrder[] = [];
+    for (const order of orders) {
+      const scanned = scanOrder(
+        order,
+        meta.get(order.id) ?? DEFAULT_ORDER_META,
+        bySku,
+        index,
+      );
+      const linked = scanned.lines.filter(
+        (l) => l.matchedProductSku && l.quantity > 0,
+      );
+      if (linked.length === 0) unlinked.push(scanned);
+    }
+    return Response.json({ days, scanned: orders.length, unlinked });
+  }
+
   const rows = await prisma.setting.findMany({
     where: { key: { startsWith: KEY_PREFIX } },
     select: { key: true, value: true },
@@ -76,20 +193,7 @@ export const POST = withApi(async (request: Request) => {
     ? Math.min(365, Math.max(1, Math.floor(rawDays)))
     : 90;
 
-  const orders = await fetchRecentOrders(days);
-  const meta = await getOrdersMeta(orders.map((o) => o.id));
-
-  const catalog = await prisma.product.findMany({
-    select: { id: true, sku: true, name: true, aliasSkus: true },
-  });
-  const bySku = new Map<string, MatchCandidate>();
-  for (const p of catalog) {
-    bySku.set(p.sku, { id: p.id, sku: p.sku, name: p.name });
-    for (const alias of p.aliasSkus) {
-      bySku.set(alias, { id: p.id, sku: p.sku, name: p.name });
-    }
-  }
-  const index: IndexedProduct[] = indexProducts(catalog);
+  const { orders, meta, bySku, index } = await loadContext(days);
 
   let ordersWritten = 0;
   let linesLinked = 0;
@@ -97,30 +201,41 @@ export const POST = withApi(async (request: Request) => {
   const now = new Date().toISOString();
 
   for (const order of orders) {
-    const lines = effectiveLineItems(
+    const scanned = scanOrder(
       order,
       meta.get(order.id) ?? DEFAULT_ORDER_META,
-    ).filter((li) => li.quantity > 0);
+      bySku,
+      index,
+    );
     const links: Record<string, StoredLink> = {};
-    for (const li of lines) {
-      const resolution = resolveLine(
-        { sku: li.sku, title: li.title, variantTitle: li.variantTitle },
-        bySku,
-        index,
-      );
-      if (!resolution.product || !resolution.via) {
+    for (const line of scanned.lines) {
+      if (line.quantity <= 0) continue;
+      if (!line.matchedProductSku || !line.matchedProductName) {
         linesUnmatched += 1;
         continue;
       }
-      links[String(li.id)] = {
-        productId: resolution.product.id,
-        sku: resolution.product.sku,
-        matchedBy: resolution.via,
+      const resolution = resolveLine(
+        { sku: line.sku, title: line.title, variantTitle: line.variantTitle },
+        bySku,
+        index,
+      );
+      const product = resolution.product;
+      if (!product) {
+        linesUnmatched += 1;
+        continue;
+      }
+      links[String(line.id)] = {
+        productId: product.id,
+        sku: product.sku,
+        matchedBy: resolution.via === "sku" ? "sku" : "name",
       };
       linesLinked += 1;
     }
     if (Object.keys(links).length === 0) continue;
-    const value = JSON.stringify({ at: now, lines: links } satisfies StoredOrderLinks);
+    const value = JSON.stringify({
+      at: now,
+      lines: links,
+    } satisfies StoredOrderLinks);
     const key = `${KEY_PREFIX}${order.id}`;
     await prisma.setting.upsert({
       where: { key },
