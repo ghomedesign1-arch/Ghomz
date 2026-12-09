@@ -135,6 +135,15 @@ export interface ShopifyAddress {
   longitude?: number | null;
 }
 
+export interface ShopifyTransaction {
+  id: number;
+  kind: string;
+  status: string | null;
+  amount: string;
+  gateway?: string | null;
+  processed_at?: string | null;
+}
+
 export interface ShopifyOrderSummary {
   id: number;
   name: string;
@@ -150,6 +159,9 @@ export interface ShopifyOrderSummary {
   total_tax: string | null;
   current_total_tax: string | null;
   total_outstanding: string | null;
+  total_shipping?: string | null;
+  current_total_shipping?: string | null;
+  transactions?: ShopifyTransaction[] | null;
   currency: string;
   note: string | null;
   customer: {

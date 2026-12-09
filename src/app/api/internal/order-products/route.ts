@@ -9,8 +9,10 @@ import { requireRole, withApi } from "@/lib/rbac";
 import {
   DEFAULT_ORDER_META,
   effectiveLineItems,
+  fetchRecentAndActiveOrders,
   fetchRecentOrders,
   getOrdersMeta,
+  orderPayment,
   type ShopifyOrderSummary,
   type ShopifyOrderMeta,
 } from "@/lib/shopify";
@@ -71,13 +73,15 @@ interface ScannedOrder {
   lines: ScanLine[];
 }
 
-async function loadContext(days: number): Promise<{
+async function loadContext(days: number, includeActive = false): Promise<{
   orders: ShopifyOrderSummary[];
   meta: Map<number, ShopifyOrderMeta>;
   bySku: Map<string, MatchCandidate>;
   index: IndexedProduct[];
 }> {
-  const orders = await fetchRecentOrders(days);
+  const orders = includeActive
+    ? await fetchRecentAndActiveOrders(days)
+    : await fetchRecentOrders(days);
   const meta = await getOrdersMeta(orders.map((o) => o.id));
   const catalog = await prisma.product.findMany({
     select: { id: true, sku: true, name: true, aliasSkus: true },
@@ -199,6 +203,75 @@ export const GET = withApi(async (request: Request) => {
       }
     }
     return Response.json({ days, lines: out });
+  }
+
+  const moneyDays = Number(url.searchParams.get("money") ?? "");
+
+  if (Number.isFinite(moneyDays) && moneyDays > 0) {
+    const days = Math.min(365, Math.max(1, Math.floor(moneyDays)));
+    const { orders, meta } = await loadContext(days, true);
+    const rows = orders.map((order) => {
+      const m = meta.get(order.id) ?? DEFAULT_ORDER_META;
+      const payment = orderPayment(order, m);
+      const txs = (order.transactions ?? []).map((t) => ({
+        kind: t.kind,
+        status: t.status,
+        amount: Number(t.amount),
+        gateway: t.gateway ?? null,
+      }));
+      const lines = effectiveLineItems(order, m).filter((li) => li.quantity > 0);
+      const gross = lines.reduce((a, li) => a + li.lineTotal, 0);
+      const hasOverrides = lines.some((li) => li.isCustom);
+      const shopifySubtotal = Number(
+        order.current_subtotal_price ?? order.subtotal_price ?? gross,
+      );
+      const erpDiscount = Math.max(0, Number(m.discount ?? 0));
+      const productTotal = Math.max(
+        0,
+        (hasOverrides ? gross : shopifySubtotal) - erpDiscount,
+      );
+      return {
+        order: order.name,
+        createdAt: order.created_at,
+        financialStatus: order.financial_status,
+        erpStatus: m.status,
+        paymentMode: m.paymentMode,
+        depositAmount: m.depositAmount,
+        currency: order.currency,
+        totalPrice: Number(order.total_price),
+        currentTotalPrice: order.current_total_price == null ? null : Number(order.current_total_price),
+        subtotal: shopifySubtotal,
+        shipping: order.total_shipping == null ? null : Number(order.total_shipping),
+        tax: order.current_total_tax == null ? null : Number(order.current_total_tax),
+        discounts: Number(order.total_discounts ?? 0),
+        totalOutstanding: order.total_outstanding == null ? null : Number(order.total_outstanding),
+        transactions: txs,
+        payment: {
+          kind: payment.kind,
+          total: payment.total,
+          paid: payment.paid,
+          remaining: payment.remaining,
+        },
+        productTotal,
+        nonProduct: Math.max(0, payment.total - productTotal),
+        hasOverrides,
+      };
+    });
+    const sum = (fn: (r: (typeof rows)[number]) => number) =>
+      Math.round(rows.reduce((a, r) => a + fn(r), 0) * 100) / 100;
+    return Response.json({
+      days,
+      orders: rows.length,
+      totals: {
+        soldFor: sum((r) => r.productTotal),
+        orderTotal: sum((r) => r.payment.total),
+        paid: sum((r) => r.payment.paid),
+        remaining: sum((r) => r.payment.remaining),
+        shipping: sum((r) => r.shipping ?? 0),
+        tax: sum((r) => r.tax ?? 0),
+      },
+      rows,
+    });
   }
 
   if (Number.isFinite(unlinkedDays) && unlinkedDays > 0) {
